@@ -1,0 +1,1 @@
+"""RESCUEMESH backend application package."""

@@ -1,0 +1,55 @@
+from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.session import check_database_health, get_db
+
+settings = get_settings()
+
+
+class HealthResponse(BaseModel):
+    """Response schema for the /health endpoint."""
+
+    status: str
+    service: str
+    database: str
+    postgis_version: str | None = None
+
+
+app = FastAPI(
+    title=settings.app_name,
+    version=settings.app_version,
+    description="Disaster report triage prototype. Decision-support demo, not an emergency service.",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/health", response_model=HealthResponse, tags=["system"])
+def health(db: Session = Depends(get_db)) -> HealthResponse | JSONResponse:
+    """Verify API and PostgreSQL/PostGIS database availability."""
+    db_ok, postgis_version = check_database_health(db)
+    if not db_ok:
+        payload = HealthResponse(
+            status="degraded",
+            service="rescuemesh-api",
+            database="unavailable",
+            postgis_version=None,
+        )
+        return JSONResponse(status_code=503, content=payload.model_dump())
+
+    return HealthResponse(
+        status="ok",
+        service="rescuemesh-api",
+        database="ok",
+        postgis_version=postgis_version,
+    )
