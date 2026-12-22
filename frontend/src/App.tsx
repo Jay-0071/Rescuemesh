@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchHealth, type HealthStatus } from "./api/health";
+import { fetchIncidents, type Incident } from "./api/incidents";
 import { fetchReports, type Report, type SubmitReportResult } from "./api/reports";
+import { IncidentList } from "./components/IncidentList";
 import { ReportForm } from "./components/ReportForm";
 import { ReportList } from "./components/ReportList";
 import { ReportMap } from "./components/ReportMap";
@@ -10,11 +12,17 @@ type HealthLoadState =
   | { kind: "loaded"; httpStatus: number; data: HealthStatus }
   | { kind: "error" };
 
+type ActiveTab = "incidents" | "reports";
+
 export default function App() {
   const [healthState, setHealthState] = useState<HealthLoadState>({ kind: "loading" });
   const [reports, setReports] = useState<Report[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
   const [reportsError, setReportsError] = useState<string | null>(null);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidentsLoading, setIncidentsLoading] = useState(true);
+  const [incidentsError, setIncidentsError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("incidents");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [latitude, setLatitude] = useState("8.5241");
   const [longitude, setLongitude] = useState("76.9366");
@@ -52,12 +60,34 @@ export default function App() {
     }
   }, []);
 
+  const loadIncidents = useCallback(async (signal?: AbortSignal) => {
+    setIncidentsLoading(true);
+    setIncidentsError(null);
+    try {
+      const data = await fetchIncidents(signal);
+      setIncidents(data);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      setIncidentsError(err instanceof Error ? err.message : "Failed to load incidents.");
+    } finally {
+      setIncidentsLoading(false);
+    }
+  }, []);
+
+  const reloadAll = useCallback(() => {
+    void loadReports();
+    void loadIncidents();
+  }, [loadIncidents, loadReports]);
+
   useEffect(() => {
     const controller = new AbortController();
     void loadHealth(controller.signal);
     void loadReports(controller.signal);
+    void loadIncidents(controller.signal);
     return () => controller.abort();
-  }, [loadHealth, loadReports]);
+  }, [loadHealth, loadIncidents, loadReports]);
 
   const draftLocation = useMemo(() => {
     const lat = Number(latitude);
@@ -73,7 +103,7 @@ export default function App() {
 
   function handleSubmitted(result: SubmitReportResult) {
     setSelectedReportId(result.report.id);
-    void loadReports();
+    reloadAll();
   }
 
   const isHealthy =
@@ -92,7 +122,7 @@ export default function App() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">RESCUEMESH</h1>
             <p className="mt-1 text-xs text-slate-400">
-              Phase 1: Synthetic disaster report intake and triage map
+              Phase 3: Synthetic disaster report intake, map, and incident grouping
             </p>
           </div>
 
@@ -150,14 +180,50 @@ export default function App() {
               onSelectReport={setSelectedReportId}
             />
 
-            <ReportList
-              reports={reports}
-              selectedReportId={selectedReportId}
-              loading={reportsLoading}
-              error={reportsError}
-              onSelectReport={setSelectedReportId}
-              onRefresh={() => void loadReports()}
-            />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveTab("incidents")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  activeTab === "incidents"
+                    ? "bg-sky-600 text-white"
+                    : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Grouped Incidents ({incidents.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("reports")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  activeTab === "reports"
+                    ? "bg-sky-600 text-white"
+                    : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                All Reports ({reports.length})
+              </button>
+            </div>
+
+            {activeTab === "incidents" ? (
+              <IncidentList
+                incidents={incidents}
+                loading={incidentsLoading}
+                error={incidentsError}
+                onSelectReport={setSelectedReportId}
+                onRefresh={() => void loadIncidents()}
+                onMutated={reloadAll}
+              />
+            ) : (
+              <ReportList
+                reports={reports}
+                selectedReportId={selectedReportId}
+                loading={reportsLoading}
+                error={reportsError}
+                onSelectReport={setSelectedReportId}
+                onRefresh={() => void loadReports()}
+              />
+            )}
           </div>
         </div>
       </main>

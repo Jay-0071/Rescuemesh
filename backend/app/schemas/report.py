@@ -71,6 +71,7 @@ class ReportRead(BaseModel):
 
     id: uuid.UUID
     client_id: str
+    incident_id: uuid.UUID | None = None
     description: str
     type: str
     latitude: float

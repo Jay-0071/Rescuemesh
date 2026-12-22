@@ -4,6 +4,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.v1.incidents import router as incidents_router
 from app.api.v1.reports import router as reports_router
 from app.core.config import get_settings
 from app.db.session import check_database_health, get_db
@@ -35,6 +36,7 @@ app.add_middleware(
 )
 
 app.include_router(reports_router)
+app.include_router(incidents_router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["system"])

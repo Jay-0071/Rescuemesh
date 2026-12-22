@@ -1,0 +1,105 @@
+import type { Report } from "./reports";
+
+export interface ReportLink {
+  id: string;
+  source_report_id: string;
+  target_report_id: string;
+  incident_id: string | null;
+  link_type: string;
+  method: string;
+  distance_meters: number | null;
+  time_diff_seconds: number | null;
+  semantic_similarity: number | null;
+  reason: string;
+  created_at: string;
+}
+
+export interface Incident {
+  id: string;
+  title: string;
+  primary_type: string;
+  tier: number;
+  status: string;
+  centroid_latitude: number;
+  centroid_longitude: number;
+  estimated_people_affected: number;
+  created_at: string;
+  updated_at: string;
+  reports: Report[];
+  links: ReportLink[];
+}
+
+export interface IncidentSplitResponse {
+  original_incident: Incident;
+  new_incident: Incident;
+}
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+async function parseError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") {
+      return body.detail;
+    }
+  } catch {
+    // Ignore non-JSON errors
+  }
+  return `Request failed with status ${response.status}`;
+}
+
+export async function fetchIncidents(signal?: AbortSignal): Promise<Incident[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/incidents`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as Incident[];
+}
+
+export async function mergeIncidents(
+  targetIncidentId: string,
+  sourceIncidentIds: string[],
+  reason?: string
+): Promise<Incident> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/incidents/${targetIncidentId}/merge`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      source_incident_ids: sourceIncidentIds,
+      reason: reason || null,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as Incident;
+}
+
+export async function splitIncident(
+  incidentId: string,
+  reportIds: string[],
+  reason?: string
+): Promise<IncidentSplitResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/incidents/${incidentId}/split`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({
+      report_ids: reportIds,
+      reason: reason || null,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as IncidentSplitResponse;
+}

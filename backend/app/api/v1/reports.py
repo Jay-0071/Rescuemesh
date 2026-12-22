@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.report import Report
 from app.schemas.report import ReportCreate, ReportRead
+from app.services.incident_service import assign_report_to_incident
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
 
@@ -40,7 +41,6 @@ def create_report(
     try:
         db.commit()
         db.refresh(report)
-        return report
     except IntegrityError:
         db.rollback()
         existing = db.scalar(select(Report).where(Report.client_id == payload.client_id))
@@ -48,6 +48,10 @@ def create_report(
             raise
         response.status_code = status.HTTP_200_OK
         return existing
+
+    assign_report_to_incident(db, report)
+    db.refresh(report)
+    return report
 
 
 @router.get("/reports", response_model=list[ReportRead])

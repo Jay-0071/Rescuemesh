@@ -20,6 +20,7 @@ export const REPORT_TYPES: ReadonlyArray<{ value: ReportType; label: string }> =
 export interface Report {
   id: string;
   client_id: string;
+  incident_id?: string | null;
   description: string;
   type: ReportType | string;
   latitude: number;
