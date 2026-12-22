@@ -19,7 +19,14 @@ export function IncidentList({
   onMutated,
 }: IncidentListProps) {
   const [selectedForMerge, setSelectedForMerge] = useState<string[]>([]);
+  const [expandedHistoryIds, setExpandedHistoryIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+
+  function toggleHistory(incidentId: string) {
+    setExpandedHistoryIds((prev) =>
+      prev.includes(incidentId) ? prev.filter((id) => id !== incidentId) : [...prev, incidentId]
+    );
+  }
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
@@ -200,6 +207,73 @@ export function IncidentList({
                   </div>
                 </div>
               </div>
+
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-300">Priority</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        isTier1 ? "text-rose-300" : "text-sky-300"
+                      }`}
+                    >
+                      Tier {incident.tier} · {incident.priority_score.toFixed(2)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                    {incident.priority_reason}
+                  </p>
+                </div>
+
+                <div className="rounded border border-slate-800 bg-slate-900/70 p-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-300">Confidence</span>
+                    <span className="font-mono font-bold text-amber-300">
+                      {incident.confidence_score.toFixed(2)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                    {incident.confidence_reason}
+                  </p>
+                </div>
+              </div>
+
+              {incident.score_history.length > 0 && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleHistory(incident.id)}
+                    className="text-[11px] font-medium text-sky-400 hover:underline"
+                  >
+                    {expandedHistoryIds.includes(incident.id)
+                      ? "Hide score history"
+                      : `Show score history (${incident.score_history.length})`}
+                  </button>
+                  {expandedHistoryIds.includes(incident.id) && (
+                    <ul className="mt-1.5 space-y-1.5 rounded border border-slate-800/80 bg-slate-900/50 p-2.5 text-[11px] text-slate-300">
+                      {incident.score_history.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className="border-b border-slate-800/60 pb-1.5 last:border-b-0 last:pb-0"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-slate-200">
+                              {entry.trigger} · Tier {entry.priority_tier} (P=
+                              {entry.priority_score.toFixed(2)}) · T=
+                              {entry.confidence_score.toFixed(2)}
+                            </span>
+                            <span className="text-slate-500">
+                              {entry.formula_version} ·{" "}
+                              {new Date(entry.created_at).toLocaleTimeString()}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-slate-400">{entry.confidence_reason}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
 
               <ul className="mt-3 space-y-2 border-t border-slate-800/80 pt-2.5">
                 {incident.reports.map((rep) => (

@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 from app.models.incident import Incident
 from app.models.report import Report
 from app.models.report_link import ReportLink
+from app.models.score_history import ScoreHistory
 from app.services.grouping import ReportPoint, canonical_pair, evaluate_pair_tdt
+from app.services.scoring import ReportSnapshot, score_incident_reports
 
 
 def _report_to_point(report: Report) -> ReportPoint:
@@ -50,8 +52,13 @@ def _summarize_reports(reports: list[Report]) -> tuple[str, str, int, float, flo
     return title[:200], primary_type, tier, centroid_lat, centroid_lon, estimated_people
 
 
-def refresh_incident_summary(db: Session, incident: Incident) -> Incident:
-    """Recompute an incident's tier, centroid, title, and counts from linked reports."""
+def refresh_incident_summary(
+    db: Session,
+    incident: Incident,
+    *,
+    trigger: str = "recalculated",
+) -> Incident:
+    """Recompute an incident's tier, scores, centroid, and append score_history."""
     reports = list(
         db.scalars(
             select(Report)
@@ -62,14 +69,48 @@ def refresh_incident_summary(db: Session, incident: Incident) -> Incident:
     if not reports:
         return incident
 
-    title, primary_type, tier, lat, lon, people = _summarize_reports(reports)
+    title, primary_type, _, lat, lon, people = _summarize_reports(reports)
+    snapshots = [
+        ReportSnapshot(
+            description=r.description,
+            type=r.type,
+            latitude=r.latitude,
+            longitude=r.longitude,
+            people_affected=r.people_affected,
+            life_danger=r.life_danger,
+            captured_at=r.captured_at,
+        )
+        for r in reports
+    ]
+    conf_res, prio_res = score_incident_reports(snapshots)
+
     incident.title = title
     incident.primary_type = primary_type
-    incident.tier = tier
+    incident.tier = prio_res.tier
     incident.centroid_latitude = lat
     incident.centroid_longitude = lon
     incident.estimated_people_affected = people
+    incident.confidence_score = conf_res.final_score
+    incident.priority_score = prio_res.score
+    incident.confidence_reason = conf_res.reason
+    incident.priority_reason = prio_res.reason
     incident.updated_at = datetime.now(timezone.utc)
+
+    db.add(
+        ScoreHistory(
+            incident_id=incident.id,
+            formula_version=conf_res.formula_version,
+            trigger=trigger,
+            confidence_inputs=conf_res.inputs_dict(),
+            confidence_base=conf_res.base_score,
+            confidence_score=conf_res.final_score,
+            confidence_reason=conf_res.reason,
+            priority_inputs=prio_res.inputs_dict(),
+            priority_tier=prio_res.tier,
+            priority_score=prio_res.score,
+            priority_reason=prio_res.reason,
+        )
+    )
     db.flush()
     return incident
 
@@ -138,7 +179,7 @@ def assign_report_to_incident(db: Session, report: Report) -> Incident:
             )
         )
         db.flush()
-        refresh_incident_summary(db, target_incident)
+        refresh_incident_summary(db, target_incident, trigger="report_ingested")
         db.commit()
         db.refresh(target_incident)
         return target_incident
@@ -156,6 +197,8 @@ def assign_report_to_incident(db: Session, report: Report) -> Incident:
     db.add(new_incident)
     db.flush()
     report.incident_id = new_incident.id
+    db.flush()
+    refresh_incident_summary(db, new_incident, trigger="report_ingested")
     db.commit()
     db.refresh(new_incident)
     return new_incident
@@ -203,7 +246,7 @@ def merge_incidents(
         source.updated_at = datetime.now(timezone.utc)
 
     db.flush()
-    refresh_incident_summary(db, target_incident)
+    refresh_incident_summary(db, target_incident, trigger="manual_merge")
     db.commit()
     db.refresh(target_incident)
     return target_incident
@@ -266,8 +309,8 @@ def split_incident(
             link.incident_id = None
 
     db.flush()
-    refresh_incident_summary(db, source_incident)
-    refresh_incident_summary(db, new_incident)
+    refresh_incident_summary(db, source_incident, trigger="manual_split")
+    refresh_incident_summary(db, new_incident, trigger="manual_split")
     db.commit()
     db.refresh(source_incident)
     db.refresh(new_incident)

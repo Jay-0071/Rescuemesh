@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.models.incident import Incident
 from app.models.report import Report
 from app.models.report_link import ReportLink
+from app.models.score_history import ScoreHistory
 from app.schemas.incident import (
     IncidentMergeRequest,
     IncidentRead,
@@ -35,6 +36,13 @@ def _serialize_incident(db: Session, incident: Incident) -> IncidentRead:
             .order_by(ReportLink.created_at.desc())
         ).all()
     )
+    history = list(
+        db.scalars(
+            select(ScoreHistory)
+            .where(ScoreHistory.incident_id == incident.id)
+            .order_by(ScoreHistory.created_at.desc())
+        ).all()
+    )
     return IncidentRead(
         id=incident.id,
         title=incident.title,
@@ -44,21 +52,30 @@ def _serialize_incident(db: Session, incident: Incident) -> IncidentRead:
         centroid_latitude=incident.centroid_latitude,
         centroid_longitude=incident.centroid_longitude,
         estimated_people_affected=incident.estimated_people_affected,
+        confidence_score=incident.confidence_score,
+        priority_score=incident.priority_score,
+        confidence_reason=incident.confidence_reason,
+        priority_reason=incident.priority_reason,
         created_at=incident.created_at,
         updated_at=incident.updated_at,
         reports=[ReportRead.model_validate(r) for r in reports],
         links=links,
+        score_history=history,
     )
 
 
 @router.get("", response_model=list[IncidentRead])
 def list_incidents(db: Session = Depends(get_db)) -> list[IncidentRead]:
-    """List active incidents ranked Tier 1 (life-threat) first, then newest."""
+    """List active incidents ranked Tier 1 first, then priority score, then newest."""
     incidents = list(
         db.scalars(
             select(Incident)
             .where(Incident.status != "merged")
-            .order_by(Incident.tier.asc(), Incident.updated_at.desc())
+            .order_by(
+                Incident.tier.asc(),
+                Incident.priority_score.desc(),
+                Incident.updated_at.desc(),
+            )
         ).all()
     )
     return [_serialize_incident(db, inc) for inc in incidents]

@@ -14,6 +14,22 @@ export interface ReportLink {
   created_at: string;
 }
 
+export interface ScoreHistoryEntry {
+  id: string;
+  incident_id: string;
+  formula_version: string;
+  trigger: string;
+  confidence_inputs: Record<string, unknown>;
+  confidence_base: number;
+  confidence_score: number;
+  confidence_reason: string;
+  priority_inputs: Record<string, unknown>;
+  priority_tier: number;
+  priority_score: number;
+  priority_reason: string;
+  created_at: string;
+}
+
 export interface Incident {
   id: string;
   title: string;
@@ -23,10 +39,15 @@ export interface Incident {
   centroid_latitude: number;
   centroid_longitude: number;
   estimated_people_affected: number;
+  confidence_score: number;
+  priority_score: number;
+  confidence_reason: string;
+  priority_reason: string;
   created_at: string;
   updated_at: string;
   reports: Report[];
   links: ReportLink[];
+  score_history: ScoreHistoryEntry[];
 }
 
 export interface IncidentSplitResponse {

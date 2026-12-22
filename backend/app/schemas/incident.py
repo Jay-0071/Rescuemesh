@@ -24,8 +24,28 @@ class ReportLinkRead(BaseModel):
     created_at: datetime
 
 
+class ScoreHistoryRead(BaseModel):
+    """Stored inputs, formula version, and outputs for a score calculation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    incident_id: uuid.UUID
+    formula_version: str
+    trigger: str
+    confidence_inputs: dict[str, object]
+    confidence_base: float
+    confidence_score: float
+    confidence_reason: str
+    priority_inputs: dict[str, object]
+    priority_tier: int
+    priority_score: float
+    priority_reason: str
+    created_at: datetime
+
+
 class IncidentRead(BaseModel):
-    """Unified incident view with constituent reports and grouping links."""
+    """Unified incident view with constituent reports, links, and score history."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -37,10 +57,15 @@ class IncidentRead(BaseModel):
     centroid_latitude: float
     centroid_longitude: float
     estimated_people_affected: int
+    confidence_score: float
+    priority_score: float
+    confidence_reason: str
+    priority_reason: str
     created_at: datetime
     updated_at: datetime
     reports: list[ReportRead] = []
     links: list[ReportLinkRead] = []
+    score_history: list[ScoreHistoryRead] = []
 
 
 class IncidentMergeRequest(BaseModel):

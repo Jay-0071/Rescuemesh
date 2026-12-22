@@ -122,7 +122,7 @@ export default function App() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">RESCUEMESH</h1>
             <p className="mt-1 text-xs text-slate-400">
-              Phase 3: Synthetic disaster report intake, map, and incident grouping
+              Phase 4: Disaster report intake, grouping, and explainable scoring
             </p>
           </div>
 

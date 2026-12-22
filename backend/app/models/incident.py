@@ -1,10 +1,15 @@
 from datetime import datetime
+from typing import TYPE_CHECKING
 import uuid
 
-from sqlalchemy import CheckConstraint, DateTime, Float, Index, Integer, String, Uuid, func
+from sqlalchemy import CheckConstraint, DateTime, Float, Index, Integer, String, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
+
+if TYPE_CHECKING:
+    from app.models.report import Report
+    from app.models.score_history import ScoreHistory
 
 
 class Incident(Base):
@@ -27,6 +32,10 @@ class Incident(Base):
     centroid_latitude: Mapped[float] = mapped_column(Float(precision=53), nullable=False)
     centroid_longitude: Mapped[float] = mapped_column(Float(precision=53), nullable=False)
     estimated_people_affected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    confidence_score: Mapped[float] = mapped_column(Float(precision=53), nullable=False, default=0.0)
+    priority_score: Mapped[float] = mapped_column(Float(precision=53), nullable=False, default=0.0)
+    confidence_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    priority_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -35,3 +44,4 @@ class Incident(Base):
     )
 
     reports: Mapped[list["Report"]] = relationship("Report", back_populates="incident")
+    score_history: Mapped[list["ScoreHistory"]] = relationship("ScoreHistory", back_populates="incident")
