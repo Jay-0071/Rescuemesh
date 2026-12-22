@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.db.session import get_db
 from app.models.incident import Incident
@@ -25,6 +25,7 @@ def _serialize_incident(db: Session, incident: Incident) -> IncidentRead:
     reports = list(
         db.scalars(
             select(Report)
+            .options(selectinload(Report.claims))
             .where(Report.incident_id == incident.id)
             .order_by(Report.life_danger.desc(), Report.received_at.desc())
         ).all()

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.models.claim import Claim
     from app.models.incident import Incident
 
 
@@ -37,5 +38,12 @@ class Report(Base):
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    extraction_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending_manual", index=True
+    )
+    extraction_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     incident: Mapped["Incident | None"] = relationship("Incident", back_populates="reports")
+    claims: Mapped[list["Claim"]] = relationship(
+        "Claim", back_populates="report", order_by="Claim.created_at.desc()"
+    )

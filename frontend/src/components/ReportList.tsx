@@ -97,6 +97,21 @@ export function ReportList({
                     <span className="rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] font-medium text-slate-200">
                       {report.type}
                     </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        report.extraction_status === "extracted"
+                          ? "border border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                          : report.extraction_status === "manual_entered"
+                            ? "border border-sky-500/40 bg-sky-500/10 text-sky-200"
+                            : "border border-slate-700 bg-slate-900 text-slate-300"
+                      }`}
+                    >
+                      {report.extraction_status === "extracted"
+                        ? "LLM extracted"
+                        : report.extraction_status === "manual_entered"
+                          ? "Manual claim"
+                          : "Needs manual entry"}
+                    </span>
                   </div>
                   <span className="text-xs text-slate-400">
                     {report.people_affected} affected
@@ -106,6 +121,13 @@ export function ReportList({
                 <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-100">
                   {report.description}
                 </p>
+
+                {report.claims && report.claims.length > 0 && (
+                  <p className="mt-1.5 rounded border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-xs text-slate-300">
+                    <span className="font-semibold text-sky-300">Claim ({report.claims[0].source}):</span>{" "}
+                    {report.claims[0].summary}
+                  </p>
+                )}
 
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-slate-400">
                   <span>

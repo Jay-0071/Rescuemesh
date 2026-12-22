@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchHealth, type HealthStatus } from "./api/health";
 import { fetchIncidents, type Incident } from "./api/incidents";
-import { fetchReports, type Report, type SubmitReportResult } from "./api/reports";
+import {
+  fetchManualQueue,
+  fetchReports,
+  type Report,
+  type SubmitReportResult,
+} from "./api/reports";
 import { IncidentList } from "./components/IncidentList";
+import { ManualQueue } from "./components/ManualQueue";
 import { ReportForm } from "./components/ReportForm";
 import { ReportList } from "./components/ReportList";
 import { ReportMap } from "./components/ReportMap";
@@ -12,7 +18,7 @@ type HealthLoadState =
   | { kind: "loaded"; httpStatus: number; data: HealthStatus }
   | { kind: "error" };
 
-type ActiveTab = "incidents" | "reports";
+type ActiveTab = "incidents" | "reports" | "queue";
 
 export default function App() {
   const [healthState, setHealthState] = useState<HealthLoadState>({ kind: "loading" });
@@ -22,6 +28,9 @@ export default function App() {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [incidentsLoading, setIncidentsLoading] = useState(true);
   const [incidentsError, setIncidentsError] = useState<string | null>(null);
+  const [manualQueue, setManualQueue] = useState<Report[]>([]);
+  const [queueLoading, setQueueLoading] = useState(true);
+  const [queueError, setQueueError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>("incidents");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [latitude, setLatitude] = useState("8.5241");
@@ -76,18 +85,36 @@ export default function App() {
     }
   }, []);
 
+  const loadManualQueue = useCallback(async (signal?: AbortSignal) => {
+    setQueueLoading(true);
+    setQueueError(null);
+    try {
+      const data = await fetchManualQueue(signal);
+      setManualQueue(data);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      setQueueError(err instanceof Error ? err.message : "Failed to load manual queue.");
+    } finally {
+      setQueueLoading(false);
+    }
+  }, []);
+
   const reloadAll = useCallback(() => {
     void loadReports();
     void loadIncidents();
-  }, [loadIncidents, loadReports]);
+    void loadManualQueue();
+  }, [loadIncidents, loadManualQueue, loadReports]);
 
   useEffect(() => {
     const controller = new AbortController();
     void loadHealth(controller.signal);
     void loadReports(controller.signal);
     void loadIncidents(controller.signal);
+    void loadManualQueue(controller.signal);
     return () => controller.abort();
-  }, [loadHealth, loadIncidents, loadReports]);
+  }, [loadHealth, loadIncidents, loadManualQueue, loadReports]);
 
   const draftLocation = useMemo(() => {
     const lat = Number(latitude);
@@ -122,7 +149,7 @@ export default function App() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">RESCUEMESH</h1>
             <p className="mt-1 text-xs text-slate-400">
-              Phase 4: Disaster report intake, grouping, and explainable scoring
+              Phase 5: Disaster report intake, claim extraction queue, grouping, and scoring
             </p>
           </div>
 
@@ -180,7 +207,7 @@ export default function App() {
               onSelectReport={setSelectedReportId}
             />
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setActiveTab("incidents")}
@@ -203,6 +230,17 @@ export default function App() {
               >
                 All Reports ({reports.length})
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("queue")}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                  activeTab === "queue"
+                    ? "bg-amber-600 text-white"
+                    : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Manual Queue ({manualQueue.length})
+              </button>
             </div>
 
             {activeTab === "incidents" ? (
@@ -214,7 +252,7 @@ export default function App() {
                 onRefresh={() => void loadIncidents()}
                 onMutated={reloadAll}
               />
-            ) : (
+            ) : activeTab === "reports" ? (
               <ReportList
                 reports={reports}
                 selectedReportId={selectedReportId}
@@ -222,6 +260,14 @@ export default function App() {
                 error={reportsError}
                 onSelectReport={setSelectedReportId}
                 onRefresh={() => void loadReports()}
+              />
+            ) : (
+              <ManualQueue
+                reports={manualQueue}
+                loading={queueLoading}
+                error={queueError}
+                onRefresh={() => void loadManualQueue()}
+                onClaimSaved={reloadAll}
               />
             )}
           </div>

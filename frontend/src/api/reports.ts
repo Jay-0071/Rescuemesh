@@ -17,6 +17,35 @@ export const REPORT_TYPES: ReadonlyArray<{ value: ReportType; label: string }> =
   { value: "other", label: "Other" },
 ];
 
+export type ExtractionLanguage = "en" | "ml" | "mixed" | "unknown";
+
+export interface Claim {
+  id: string;
+  report_id: string;
+  source: string;
+  model_name: string | null;
+  incident_type: ReportType | string;
+  language: ExtractionLanguage | string;
+  life_threat_signal: boolean;
+  people_affected_estimate: number | null;
+  location_landmark: string | null;
+  summary: string;
+  vulnerability_flags: string[];
+  needs: string[];
+  created_at: string;
+}
+
+export interface ManualClaimPayload {
+  incident_type: ReportType;
+  language: ExtractionLanguage;
+  life_threat_signal: boolean;
+  people_affected_estimate: number | null;
+  location_landmark: string | null;
+  summary: string;
+  vulnerability_flags: string[];
+  needs: string[];
+}
+
 export interface Report {
   id: string;
   client_id: string;
@@ -29,6 +58,9 @@ export interface Report {
   life_danger: boolean;
   captured_at: string;
   received_at: string;
+  extraction_status: string;
+  extraction_error: string | null;
+  claims: Claim[];
 }
 
 export interface CreateReportPayload {
@@ -104,4 +136,34 @@ export async function submitReport(
     report,
     duplicate: response.status === 200,
   };
+}
+
+export async function fetchManualQueue(signal?: AbortSignal): Promise<Report[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/reports/manual-queue`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+  return (await response.json()) as Report[];
+}
+
+export async function submitManualClaim(
+  reportId: string,
+  payload: ManualClaimPayload
+): Promise<Report> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/reports/${reportId}/manual-claim`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+  return (await response.json()) as Report;
 }

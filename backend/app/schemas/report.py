@@ -1,19 +1,10 @@
 from datetime import datetime, timezone
 import math
-from typing import Literal
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-ReportType = Literal[
-    "flood",
-    "trapped",
-    "medical",
-    "landslide",
-    "infrastructure",
-    "supply",
-    "other",
-]
+from app.schemas.claim import ClaimRead, ReportType
 
 
 class ReportCreate(BaseModel):
@@ -80,3 +71,6 @@ class ReportRead(BaseModel):
     life_danger: bool
     captured_at: datetime
     received_at: datetime
+    extraction_status: str = "pending_manual"
+    extraction_error: str | None = None
+    claims: list[ClaimRead] = []
