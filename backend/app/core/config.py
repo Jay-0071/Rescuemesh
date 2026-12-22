@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     auth_token_ttl_hours: int = 12
     dev_operator_username: str = ""
     dev_operator_password: str = ""
+    rate_limit_enabled: bool = True
+    rate_limit_reports_per_minute: int = 30
+    rate_limit_login_per_minute: int = 10
+    spam_burst_threshold: int = 6
 
     model_config = SettingsConfigDict(
         env_file=(str(ROOT_DIR / ".env"), ".env"),

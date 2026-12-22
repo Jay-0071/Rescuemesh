@@ -48,3 +48,21 @@ def require_operator(user: User = Depends(get_current_user)) -> User:
             detail="Operator role required",
         )
     return user
+
+
+def get_optional_operator(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> User | None:
+    """Return authenticated operator/coordinator when present, or None for public view."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        return None
+    try:
+        payload = decode_access_token(credentials.credentials, settings)
+    except ValueError:
+        return None
+    user = db.get(User, payload.user_id)
+    if user is None or not user.is_active or user.role not in ("operator", "coordinator"):
+        return None
+    return user

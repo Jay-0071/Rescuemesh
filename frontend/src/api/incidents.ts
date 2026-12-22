@@ -38,6 +38,7 @@ export interface Incident {
   status: string;
   centroid_latitude: number;
   centroid_longitude: number;
+  location_precision?: "exact" | "approximate_grid" | string;
   estimated_people_affected: number;
   confidence_score: number;
   priority_score: number;
@@ -69,10 +70,17 @@ async function parseError(response: Response): Promise<string> {
   return `Request failed with status ${response.status}`;
 }
 
-export async function fetchIncidents(signal?: AbortSignal): Promise<Incident[]> {
+export async function fetchIncidents(
+  signal?: AbortSignal,
+  authToken?: string | null
+): Promise<Incident[]> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
   const response = await fetch(`${API_BASE_URL}/api/v1/incidents`, {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers,
     signal,
   });
   if (!response.ok) {

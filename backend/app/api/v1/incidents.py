@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import require_operator
+from app.api.deps import get_optional_operator, require_operator
 from app.db.session import get_db
 from app.models.incident import Incident
 from app.models.report import Report
@@ -17,14 +17,16 @@ from app.schemas.incident import (
     IncidentSplitRequest,
     IncidentSplitResponse,
 )
-from app.schemas.report import ReportRead
 from app.services.audit_service import record_audit_log
 from app.services.incident_service import merge_incidents, split_incident
+from app.services.privacy import serialize_incident
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
 
 
-def _serialize_incident(db: Session, incident: Incident) -> IncidentRead:
+def _load_and_serialize(
+    db: Session, incident: Incident, *, is_operator: bool
+) -> IncidentRead:
     reports = list(
         db.scalars(
             select(Report)
@@ -47,30 +49,21 @@ def _serialize_incident(db: Session, incident: Incident) -> IncidentRead:
             .order_by(ScoreHistory.created_at.desc())
         ).all()
     )
-    return IncidentRead(
-        id=incident.id,
-        title=incident.title,
-        primary_type=incident.primary_type,
-        tier=incident.tier,
-        status=incident.status,
-        centroid_latitude=incident.centroid_latitude,
-        centroid_longitude=incident.centroid_longitude,
-        estimated_people_affected=incident.estimated_people_affected,
-        confidence_score=incident.confidence_score,
-        priority_score=incident.priority_score,
-        confidence_reason=incident.confidence_reason,
-        priority_reason=incident.priority_reason,
-        created_at=incident.created_at,
-        updated_at=incident.updated_at,
-        reports=[ReportRead.model_validate(r) for r in reports],
-        links=links,
-        score_history=history,
+    return serialize_incident(
+        incident,
+        reports,
+        links,
+        history,
+        is_operator=is_operator,
     )
 
 
 @router.get("", response_model=list[IncidentRead])
-def list_incidents(db: Session = Depends(get_db)) -> list[IncidentRead]:
-    """List active incidents ranked Tier 1 first, then priority score, then newest."""
+def list_incidents(
+    db: Session = Depends(get_db),
+    operator: User | None = Depends(get_optional_operator),
+) -> list[IncidentRead]:
+    """List active incidents ranked Tier 1 first (redacted on public views)."""
     incidents = list(
         db.scalars(
             select(Incident)
@@ -82,16 +75,21 @@ def list_incidents(db: Session = Depends(get_db)) -> list[IncidentRead]:
             )
         ).all()
     )
-    return [_serialize_incident(db, inc) for inc in incidents]
+    is_op = operator is not None
+    return [_load_and_serialize(db, inc, is_operator=is_op) for inc in incidents]
 
 
 @router.get("/{incident_id}", response_model=IncidentRead)
-def get_incident(incident_id: uuid.UUID, db: Session = Depends(get_db)) -> IncidentRead:
-    """Return a single incident with its constituent reports and link reasons."""
+def get_incident(
+    incident_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    operator: User | None = Depends(get_optional_operator),
+) -> IncidentRead:
+    """Return a single incident with constituent reports (redacted on public views)."""
     incident = db.get(Incident, incident_id)
     if incident is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found")
-    return _serialize_incident(db, incident)
+    return _load_and_serialize(db, incident, is_operator=operator is not None)
 
 
 @router.post("/{incident_id}/merge", response_model=IncidentRead)
@@ -135,7 +133,7 @@ def merge_incident_endpoint(
         details={"source_incident_ids": [str(s.id) for s in sources], "reason": payload.reason},
     )
     db.commit()
-    return _serialize_incident(db, updated)
+    return _load_and_serialize(db, updated, is_operator=True)
 
 
 @router.post("/{incident_id}/split", response_model=IncidentSplitResponse)
@@ -187,6 +185,6 @@ def split_incident_endpoint(
     )
     db.commit()
     return IncidentSplitResponse(
-        original_incident=_serialize_incident(db, original),
-        new_incident=_serialize_incident(db, new_incident),
+        original_incident=_load_and_serialize(db, original, is_operator=True),
+        new_incident=_load_and_serialize(db, new_incident, is_operator=True),
     )

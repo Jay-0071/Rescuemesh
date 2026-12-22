@@ -13,6 +13,7 @@ from app.main import app
 from app.models.report import Report
 from app.models.user import User
 from app.services.auth import hash_password
+from app.services.rate_limit import reset_rate_limiter
 
 
 @pytest.fixture
@@ -32,6 +33,7 @@ def db_session() -> Generator[Session, None, None]:
 @pytest.fixture
 def client(db_session: Session) -> Generator[TestClient, None, None]:
     """Provide a real un-bypassed TestClient with test auth secret and rolled-back DB."""
+    reset_rate_limiter()
     test_settings = Settings(
         auth_secret_key="phase6-test-signing-secret",
         llm_enabled=False,

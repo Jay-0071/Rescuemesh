@@ -95,53 +95,71 @@ export default function App() {
     }
   }, []);
 
-  const loadReports = useCallback(async (signal?: AbortSignal) => {
-    setReportsLoading(true);
-    setReportsError(null);
-    try {
-      const data = await fetchReports(signal);
-      setReports(data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
+  const loadReports = useCallback(
+    async (signal?: AbortSignal, tokenOverride?: string | null) => {
+      setReportsLoading(true);
+      setReportsError(null);
+      try {
+        const token = tokenOverride === undefined ? authToken : tokenOverride;
+        const data = await fetchReports(signal, token);
+        setReports(data);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setReportsError(err instanceof Error ? err.message : "Failed to load reports.");
+      } finally {
+        setReportsLoading(false);
       }
-      setReportsError(err instanceof Error ? err.message : "Failed to load reports.");
-    } finally {
-      setReportsLoading(false);
-    }
-  }, []);
+    },
+    [authToken]
+  );
 
-  const loadIncidents = useCallback(async (signal?: AbortSignal) => {
-    setIncidentsLoading(true);
-    setIncidentsError(null);
-    try {
-      const data = await fetchIncidents(signal);
-      setIncidents(data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        return;
+  const loadIncidents = useCallback(
+    async (signal?: AbortSignal, tokenOverride?: string | null) => {
+      setIncidentsLoading(true);
+      setIncidentsError(null);
+      try {
+        const token = tokenOverride === undefined ? authToken : tokenOverride;
+        const data = await fetchIncidents(signal, token);
+        setIncidents(data);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setIncidentsError(err instanceof Error ? err.message : "Failed to load incidents.");
+      } finally {
+        setIncidentsLoading(false);
       }
-      setIncidentsError(err instanceof Error ? err.message : "Failed to load incidents.");
-    } finally {
-      setIncidentsLoading(false);
-    }
-  }, []);
+    },
+    [authToken]
+  );
 
-  const loadManualQueue = useCallback(async (signal?: AbortSignal) => {
-    setQueueLoading(true);
-    setQueueError(null);
-    try {
-      const data = await fetchManualQueue(signal);
-      setManualQueue(data);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
+  const loadManualQueue = useCallback(
+    async (signal?: AbortSignal, tokenOverride?: string | null) => {
+      const token = tokenOverride === undefined ? authToken : tokenOverride;
+      if (!token) {
+        setManualQueue([]);
+        setQueueLoading(false);
+        setQueueError(null);
         return;
       }
-      setQueueError(err instanceof Error ? err.message : "Failed to load manual queue.");
-    } finally {
-      setQueueLoading(false);
-    }
-  }, []);
+      setQueueLoading(true);
+      setQueueError(null);
+      try {
+        const data = await fetchManualQueue(signal, token);
+        setManualQueue(data);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        setQueueError(err instanceof Error ? err.message : "Failed to load manual queue.");
+      } finally {
+        setQueueLoading(false);
+      }
+    },
+    [authToken]
+  );
 
   const loadOperatorData = useCallback(
     async (token: string | null, signal?: AbortSignal) => {
@@ -250,12 +268,18 @@ export default function App() {
       setResources([]);
       setAllocations([]);
       setAuditLogs([]);
+      setManualQueue([]);
+      void loadReports(undefined, null);
+      void loadIncidents(undefined, null);
       return;
     }
     const controller = new AbortController();
     void fetchCurrentUser(authToken, controller.signal)
       .then((user) => {
         setAuthUser(user);
+        void loadReports(controller.signal, authToken);
+        void loadIncidents(controller.signal, authToken);
+        void loadManualQueue(controller.signal, authToken);
         return loadOperatorData(authToken, controller.signal);
       })
       .catch((err) => {
@@ -267,7 +291,7 @@ export default function App() {
         setAuthUser(null);
       });
     return () => controller.abort();
-  }, [authToken, loadOperatorData]);
+  }, [authToken, loadIncidents, loadManualQueue, loadOperatorData, loadReports]);
 
   const draftLocation = useMemo(() => {
     const lat = Number(latitude);
@@ -304,7 +328,9 @@ export default function App() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">RESCUEMESH</h1>
             <p className="mt-1 text-xs text-slate-400">
-              Phase 6: Operator approval, audit log, and offline IndexedDB sync
+              {authUser
+                ? "Operator view: exact coordinates & full triage details"
+                : "Public view: approximate ~1.1 km grid locations, identities hidden"}
             </p>
           </div>
 
@@ -465,20 +491,28 @@ export default function App() {
               <ReportList
                 reports={reports}
                 selectedReportId={selectedReportId}
+                authToken={authToken}
                 loading={reportsLoading}
                 error={reportsError}
                 onSelectReport={setSelectedReportId}
                 onRefresh={() => void loadReports()}
+                onMutated={reloadAll}
               />
             ) : activeTab === "queue" ? (
-              <ManualQueue
-                reports={manualQueue}
-                loading={queueLoading}
-                error={queueError}
-                authToken={authToken}
-                onRefresh={() => void loadManualQueue()}
-                onClaimSaved={reloadAll}
-              />
+              authToken ? (
+                <ManualQueue
+                  reports={manualQueue}
+                  loading={queueLoading}
+                  error={queueError}
+                  authToken={authToken}
+                  onRefresh={() => void loadManualQueue()}
+                  onClaimSaved={reloadAll}
+                />
+              ) : (
+                <section className="rounded-xl border border-slate-800 bg-slate-900/80 p-6 text-center text-xs text-slate-300 shadow-lg">
+                  Sign in as an operator in the header to inspect queued reports and enter manual claims.
+                </section>
+              )
             ) : activeTab === "dispatch" ? (
               <TeamsAndDispatch
                 authToken={authToken}

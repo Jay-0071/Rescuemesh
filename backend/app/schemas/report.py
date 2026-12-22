@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import math
+from typing import Literal
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -67,10 +68,20 @@ class ReportRead(BaseModel):
     type: str
     latitude: float
     longitude: float
+    location_precision: Literal["exact", "approximate_grid"] = "exact"
     people_affected: int
     life_danger: bool
     captured_at: datetime
     received_at: datetime
     extraction_status: str = "pending_manual"
     extraction_error: str | None = None
+    review_status: str = "normal"
+    spam_reason: str | None = None
     claims: list[ClaimRead] = []
+
+
+class ReportReviewRequest(BaseModel):
+    """Operator review decision for a suspected-spam report."""
+
+    review_status: Literal["reviewed_valid", "confirmed_spam"]
+    note: str | None = Field(default=None, max_length=300)

@@ -42,6 +42,10 @@ class Report(Base):
         String(32), nullable=False, default="pending_manual", index=True
     )
     extraction_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    review_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="normal", index=True
+    )
+    spam_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     incident: Mapped["Incident | None"] = relationship("Incident", back_populates="reports")
     claims: Mapped[list["Claim"]] = relationship(

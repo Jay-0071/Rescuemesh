@@ -1,12 +1,14 @@
-import type { Report } from "../api/reports";
+import { type Report, reviewFlaggedReport } from "../api/reports";
 
 interface ReportListProps {
   reports: Report[];
   selectedReportId: string | null;
+  authToken: string | null;
   loading: boolean;
   error: string | null;
   onSelectReport: (id: string) => void;
   onRefresh: () => void;
+  onMutated: () => void;
 }
 
 function formatTime(iso: string): string {
@@ -20,11 +22,24 @@ function formatTime(iso: string): string {
 export function ReportList({
   reports,
   selectedReportId,
+  authToken,
   loading,
   error,
   onSelectReport,
   onRefresh,
+  onMutated,
 }: ReportListProps) {
+  async function handleReview(
+    reportId: string,
+    status: "reviewed_valid" | "confirmed_spam"
+  ) {
+    try {
+      await reviewFlaggedReport(reportId, status, authToken);
+      onMutated();
+    } catch {
+      // Errors surface on refresh if token expired
+    }
+  }
   const lifeDangerCount = reports.filter((r) => r.life_danger).length;
 
   return (
@@ -112,6 +127,16 @@ export function ReportList({
                           ? "Manual claim"
                           : "Needs manual entry"}
                     </span>
+                    {report.review_status === "flagged_spam" && (
+                      <span className="rounded-full border border-fuchsia-500/50 bg-fuchsia-500/15 px-2 py-0.5 text-[11px] font-semibold text-fuchsia-200">
+                        Flagged for review
+                      </span>
+                    )}
+                    {report.review_status === "confirmed_spam" && (
+                      <span className="rounded-full border border-slate-600 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-400">
+                        Confirmed spam
+                      </span>
+                    )}
                   </div>
                   <span className="text-xs text-slate-400">
                     {report.people_affected} affected
@@ -131,12 +156,37 @@ export function ReportList({
 
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-slate-400">
                   <span>
-                    {report.latitude.toFixed(5)}, {report.longitude.toFixed(5)}
+                    {report.latitude.toFixed(report.location_precision === "approximate_grid" ? 2 : 5)},{" "}
+                    {report.longitude.toFixed(report.location_precision === "approximate_grid" ? 2 : 5)}
+                    {report.location_precision === "approximate_grid" ? " (approx grid)" : ""}
                   </span>
                   <span>Captured: {formatTime(report.captured_at)}</span>
                   <span>Received: {formatTime(report.received_at)}</span>
                 </div>
               </button>
+              {authToken && report.review_status === "flagged_spam" && (
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border border-fuchsia-500/30 bg-fuchsia-950/20 px-3 py-2 text-xs">
+                  <span className="text-fuchsia-200">
+                    {report.spam_reason || "Flagged for operator review (kept, never deleted)."}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleReview(report.id, "reviewed_valid")}
+                      className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                    >
+                      Mark Valid
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleReview(report.id, "confirmed_spam")}
+                      className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                    >
+                      Confirm Spam
+                    </button>
+                  </div>
+                </div>
+              )}
             </li>
           );
         })}

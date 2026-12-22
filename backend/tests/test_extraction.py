@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_operator
+from app.api.deps import get_optional_operator, require_operator
 from app.core.config import Settings, get_settings
 from app.db.session import engine, get_db
 from app.main import app
@@ -19,6 +19,7 @@ from app.models.claim import Claim
 from app.models.user import User
 from app.schemas.claim import ExtractedReportData
 from app.services.auth import hash_password
+from app.services.rate_limit import reset_rate_limiter
 from app.services.extraction import (
     build_extraction_messages,
     extract_rule_fallback,
@@ -45,6 +46,7 @@ def db_session() -> Generator[Session, None, None]:
 def _make_client(
     db_session: Session, settings: Settings
 ) -> Generator[TestClient, None, None]:
+    reset_rate_limiter()
     op = User(
         username=f"op-ext-{uuid.uuid4().hex[:8]}",
         full_name="Test Operator",
@@ -62,6 +64,7 @@ def _make_client(
     app.dependency_overrides[get_db] = _override_db
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[require_operator] = lambda: op
+    app.dependency_overrides[get_optional_operator] = lambda: op
     try:
         with TestClient(app) as client:
             yield client

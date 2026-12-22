@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -56,6 +57,7 @@ class IncidentRead(BaseModel):
     status: str
     centroid_latitude: float
     centroid_longitude: float
+    location_precision: Literal["exact", "approximate_grid"] = "exact"
     estimated_people_affected: int
     confidence_score: float
     priority_score: float

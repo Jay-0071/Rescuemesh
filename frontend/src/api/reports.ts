@@ -54,12 +54,15 @@ export interface Report {
   type: ReportType | string;
   latitude: number;
   longitude: number;
+  location_precision?: "exact" | "approximate_grid" | string;
   people_affected: number;
   life_danger: boolean;
   captured_at: string;
   received_at: string;
   extraction_status: string;
   extraction_error: string | null;
+  review_status?: string;
+  spam_reason?: string | null;
   claims: Claim[];
 }
 
@@ -103,10 +106,17 @@ async function extractErrorMessage(response: Response): Promise<string> {
   return `Request failed with status ${response.status}`;
 }
 
-export async function fetchReports(signal?: AbortSignal): Promise<Report[]> {
+export async function fetchReports(
+  signal?: AbortSignal,
+  authToken?: string | null
+): Promise<Report[]> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
   const response = await fetch(`${API_BASE_URL}/api/v1/reports`, {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers,
     signal,
   });
   if (!response.ok) {
@@ -138,16 +148,49 @@ export async function submitReport(
   };
 }
 
-export async function fetchManualQueue(signal?: AbortSignal): Promise<Report[]> {
+export async function fetchManualQueue(
+  signal?: AbortSignal,
+  authToken?: string | null
+): Promise<Report[]> {
+  if (!authToken) {
+    return [];
+  }
   const response = await fetch(`${API_BASE_URL}/api/v1/reports/manual-queue`, {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: {
+      Accept: "application/json",
+      Authorization: `Bearer ${authToken}`,
+    },
     signal,
   });
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response));
   }
   return (await response.json()) as Report[];
+}
+
+export async function reviewFlaggedReport(
+  reportId: string,
+  reviewStatus: "reviewed_valid" | "confirmed_spam",
+  authToken: string | null,
+  note?: string
+): Promise<Report> {
+  if (!authToken) {
+    throw new Error("Operator sign-in required to review flagged reports.");
+  }
+  const response = await fetch(`${API_BASE_URL}/api/v1/reports/${reportId}/review`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify({ review_status: reviewStatus, note: note || null }),
+  });
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+  return (await response.json()) as Report;
 }
 
 export async function submitManualClaim(
