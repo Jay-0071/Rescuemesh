@@ -1,4 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type Assignment,
+  type AuditLogEntry,
+  type ResourceTeam,
+  fetchAllocations,
+  fetchAuditLogs,
+  fetchResources,
+} from "./api/allocations";
+import {
+  type AuthUser,
+  fetchCurrentUser,
+  loadStoredToken,
+  saveStoredToken,
+} from "./api/auth";
 import { fetchHealth, type HealthStatus } from "./api/health";
 import { fetchIncidents, type Incident } from "./api/incidents";
 import {
@@ -7,20 +21,35 @@ import {
   type Report,
   type SubmitReportResult,
 } from "./api/reports";
+import { AuditLogPanel } from "./components/AuditLogPanel";
 import { IncidentList } from "./components/IncidentList";
 import { ManualQueue } from "./components/ManualQueue";
+import { OperatorBar } from "./components/OperatorBar";
 import { ReportForm } from "./components/ReportForm";
 import { ReportList } from "./components/ReportList";
 import { ReportMap } from "./components/ReportMap";
+import { TeamsAndDispatch } from "./components/TeamsAndDispatch";
+import {
+  type QueuedReportRecord,
+  clearSyncedRecords,
+  flushOfflineQueue,
+  listQueuedReports,
+} from "./offline/reportQueue";
 
 type HealthLoadState =
   | { kind: "loading" }
   | { kind: "loaded"; httpStatus: number; data: HealthStatus }
   | { kind: "error" };
 
-type ActiveTab = "incidents" | "reports" | "queue";
+type ActiveTab = "incidents" | "reports" | "queue" | "dispatch" | "audit";
 
 export default function App() {
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [authToken, setAuthToken] = useState<string | null>(() => loadStoredToken());
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+
   const [healthState, setHealthState] = useState<HealthLoadState>({ kind: "loading" });
   const [reports, setReports] = useState<Report[]>([]);
   const [reportsLoading, setReportsLoading] = useState(true);
@@ -31,6 +60,19 @@ export default function App() {
   const [manualQueue, setManualQueue] = useState<Report[]>([]);
   const [queueLoading, setQueueLoading] = useState(true);
   const [queueError, setQueueError] = useState<string | null>(null);
+
+  const [resources, setResources] = useState<ResourceTeam[]>([]);
+  const [allocations, setAllocations] = useState<Assignment[]>([]);
+  const [dispatchLoading, setDispatchLoading] = useState(false);
+  const [dispatchError, setDispatchError] = useState<string | null>(null);
+
+  const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
+  const [offlineQueue, setOfflineQueue] = useState<QueuedReportRecord[]>([]);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+
   const [activeTab, setActiveTab] = useState<ActiveTab>("incidents");
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const [latitude, setLatitude] = useState("8.5241");
@@ -101,11 +143,93 @@ export default function App() {
     }
   }, []);
 
+  const loadOperatorData = useCallback(
+    async (token: string | null, signal?: AbortSignal) => {
+      if (!token) {
+        setResources([]);
+        setAllocations([]);
+        setAuditLogs([]);
+        return;
+      }
+      setDispatchLoading(true);
+      setDispatchError(null);
+      setAuditLoading(true);
+      setAuditError(null);
+      try {
+        const [teams, allocs, logs] = await Promise.all([
+          fetchResources(token, signal),
+          fetchAllocations(token, signal),
+          fetchAuditLogs(token, signal),
+        ]);
+        setResources(teams);
+        setAllocations(allocs);
+        setAuditLogs(logs);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        const msg = err instanceof Error ? err.message : "Failed to load operator workspace.";
+        setDispatchError(msg);
+        setAuditError(msg);
+      } finally {
+        setDispatchLoading(false);
+        setAuditLoading(false);
+      }
+    },
+    []
+  );
+
+  const refreshOfflineQueue = useCallback(async () => {
+    try {
+      const items = await listQueuedReports();
+      setOfflineQueue(items);
+    } catch {
+      // Ignore IndexedDB unavailability in restricted contexts
+    }
+  }, []);
+
   const reloadAll = useCallback(() => {
     void loadReports();
     void loadIncidents();
     void loadManualQueue();
-  }, [loadIncidents, loadManualQueue, loadReports]);
+    void loadOperatorData(authToken);
+    void refreshOfflineQueue();
+  }, [authToken, loadIncidents, loadManualQueue, loadOperatorData, loadReports, refreshOfflineQueue]);
+
+  const runOfflineSync = useCallback(async () => {
+    setSyncingQueue(true);
+    try {
+      const res = await flushOfflineQueue(() => {
+        void refreshOfflineQueue();
+      });
+      await refreshOfflineQueue();
+      if (res.syncedCount > 0) {
+        void loadReports();
+        void loadIncidents();
+        void loadManualQueue();
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [loadIncidents, loadManualQueue, loadReports, refreshOfflineQueue]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void loadHealth();
+      void runOfflineSync();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [loadHealth, runOfflineSync]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -113,8 +237,37 @@ export default function App() {
     void loadReports(controller.signal);
     void loadIncidents(controller.signal);
     void loadManualQueue(controller.signal);
+    void refreshOfflineQueue();
+    if (navigator.onLine) {
+      void runOfflineSync();
+    }
     return () => controller.abort();
-  }, [loadHealth, loadIncidents, loadManualQueue, loadReports]);
+  }, [loadHealth, loadIncidents, loadManualQueue, loadReports, refreshOfflineQueue, runOfflineSync]);
+
+  useEffect(() => {
+    if (!authToken) {
+      setAuthUser(null);
+      setResources([]);
+      setAllocations([]);
+      setAuditLogs([]);
+      return;
+    }
+    const controller = new AbortController();
+    void fetchCurrentUser(authToken, controller.signal)
+      .then((user) => {
+        setAuthUser(user);
+        return loadOperatorData(authToken, controller.signal);
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        saveStoredToken(null);
+        setAuthToken(null);
+        setAuthUser(null);
+      });
+    return () => controller.abort();
+  }, [authToken, loadOperatorData]);
 
   const draftLocation = useMemo(() => {
     const lat = Number(latitude);
@@ -138,6 +291,8 @@ export default function App() {
     healthState.httpStatus === 200 &&
     healthState.data.status === "ok";
 
+  const pendingOfflineCount = offlineQueue.filter((i) => i.status === "saved_on_phone").length;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <div className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-xs font-medium text-amber-200">
@@ -149,36 +304,58 @@ export default function App() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">RESCUEMESH</h1>
             <p className="mt-1 text-xs text-slate-400">
-              Phase 5: Disaster report intake, claim extraction queue, grouping, and scoring
+              Phase 6: Operator approval, audit log, and offline IndexedDB sync
             </p>
           </div>
 
-          <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                healthState.kind === "loading"
-                  ? "bg-slate-400"
-                  : isHealthy
-                    ? "bg-emerald-400"
-                    : "bg-rose-400"
-              }`}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  !isOnline
+                    ? "bg-amber-400"
+                    : healthState.kind === "loading"
+                      ? "bg-slate-400"
+                      : isHealthy
+                        ? "bg-emerald-400"
+                        : "bg-rose-400"
+                }`}
+              />
+              <span className="text-slate-300">
+                {!isOnline
+                  ? `Offline (${pendingOfflineCount} saved on phone)`
+                  : healthState.kind === "loading"
+                    ? "Checking /health..."
+                    : isHealthy
+                      ? "API & PostGIS OK"
+                      : healthState.kind === "loaded"
+                        ? `API ${healthState.data.status} (DB ${healthState.data.database})`
+                        : "API unreachable"}
+              </span>
+              {isOnline && (
+                <button
+                  type="button"
+                  onClick={() => void loadHealth()}
+                  className="ml-1 text-sky-400 hover:underline"
+                >
+                  Check
+                </button>
+              )}
+            </div>
+
+            <OperatorBar
+              user={authUser}
+              onLoggedIn={(token, user) => {
+                saveStoredToken(token);
+                setAuthToken(token);
+                setAuthUser(user);
+              }}
+              onLogout={() => {
+                saveStoredToken(null);
+                setAuthToken(null);
+                setAuthUser(null);
+              }}
             />
-            <span className="text-slate-300">
-              {healthState.kind === "loading"
-                ? "Checking /health..."
-                : isHealthy
-                  ? "API & PostGIS OK"
-                  : healthState.kind === "loaded"
-                    ? `API ${healthState.data.status} (DB ${healthState.data.database})`
-                    : "API unreachable"}
-            </span>
-            <button
-              type="button"
-              onClick={() => void loadHealth()}
-              className="ml-1 text-sky-400 hover:underline"
-            >
-              Check
-            </button>
           </div>
         </header>
 
@@ -187,11 +364,19 @@ export default function App() {
             <ReportForm
               latitude={latitude}
               longitude={longitude}
+              isOnline={isOnline}
+              queuedReports={offlineQueue}
+              syncingQueue={syncingQueue}
               onLocationChange={(lat, lon) => {
                 setLatitude(lat);
                 setLongitude(lon);
               }}
               onSubmitted={handleSubmitted}
+              onQueuedOffline={() => void refreshOfflineQueue()}
+              onSyncNow={() => void runOfflineSync()}
+              onClearSynced={() => {
+                void clearSyncedRecords().then(() => refreshOfflineQueue());
+              }}
             />
           </div>
 
@@ -200,6 +385,7 @@ export default function App() {
               reports={reports}
               draftLocation={draftLocation}
               selectedReportId={selectedReportId}
+              isOnline={isOnline}
               onPickLocation={(lat, lon) => {
                 setLatitude(String(lat));
                 setLongitude(String(lon));
@@ -211,7 +397,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab("incidents")}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
                   activeTab === "incidents"
                     ? "bg-sky-600 text-white"
                     : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -222,7 +408,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab("reports")}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
                   activeTab === "reports"
                     ? "bg-sky-600 text-white"
                     : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
@@ -233,13 +419,35 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setActiveTab("queue")}
-                className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
                   activeTab === "queue"
                     ? "bg-amber-600 text-white"
                     : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
                 }`}
               >
                 Manual Queue ({manualQueue.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("dispatch")}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  activeTab === "dispatch"
+                    ? "bg-emerald-600 text-white"
+                    : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Teams & Dispatch ({allocations.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("audit")}
+                className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                  activeTab === "audit"
+                    ? "bg-indigo-600 text-white"
+                    : "border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                Audit Log ({auditLogs.length})
               </button>
             </div>
 
@@ -248,6 +456,7 @@ export default function App() {
                 incidents={incidents}
                 loading={incidentsLoading}
                 error={incidentsError}
+                authToken={authToken}
                 onSelectReport={setSelectedReportId}
                 onRefresh={() => void loadIncidents()}
                 onMutated={reloadAll}
@@ -261,13 +470,33 @@ export default function App() {
                 onSelectReport={setSelectedReportId}
                 onRefresh={() => void loadReports()}
               />
-            ) : (
+            ) : activeTab === "queue" ? (
               <ManualQueue
                 reports={manualQueue}
                 loading={queueLoading}
                 error={queueError}
+                authToken={authToken}
                 onRefresh={() => void loadManualQueue()}
                 onClaimSaved={reloadAll}
+              />
+            ) : activeTab === "dispatch" ? (
+              <TeamsAndDispatch
+                authToken={authToken}
+                incidents={incidents}
+                resources={resources}
+                allocations={allocations}
+                loading={dispatchLoading}
+                error={dispatchError}
+                onRefresh={() => void loadOperatorData(authToken)}
+                onMutated={reloadAll}
+              />
+            ) : (
+              <AuditLogPanel
+                authToken={authToken}
+                logs={auditLogs}
+                loading={auditLoading}
+                error={auditError}
+                onRefresh={() => void loadOperatorData(authToken)}
               />
             )}
           </div>

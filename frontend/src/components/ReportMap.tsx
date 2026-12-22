@@ -6,6 +6,7 @@ interface ReportMapProps {
   reports: Report[];
   draftLocation: { latitude: number; longitude: number } | null;
   selectedReportId: string | null;
+  isOnline: boolean;
   onPickLocation: (latitude: number, longitude: number) => void;
   onSelectReport: (id: string) => void;
 }
@@ -59,6 +60,7 @@ export function ReportMap({
   reports,
   draftLocation,
   selectedReportId,
+  isOnline,
   onPickLocation,
   onSelectReport,
 }: ReportMapProps) {
@@ -195,6 +197,11 @@ export function ReportMap({
         </div>
       </div>
       <div ref={containerRef} className="h-80 w-full bg-slate-950" />
+      {!isOnline && (
+        <div className="border-t border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+          Offline mode: map tiles may not load, but manual latitude/longitude entry and report queueing continue working.
+        </div>
+      )}
     </section>
   );
 }

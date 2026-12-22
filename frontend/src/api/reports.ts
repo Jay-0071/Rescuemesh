@@ -152,13 +152,18 @@ export async function fetchManualQueue(signal?: AbortSignal): Promise<Report[]> 
 
 export async function submitManualClaim(
   reportId: string,
-  payload: ManualClaimPayload
+  payload: ManualClaimPayload,
+  authToken: string | null
 ): Promise<Report> {
+  if (!authToken) {
+    throw new Error("Operator sign-in required to save manual claims.");
+  }
   const response = await fetch(`${API_BASE_URL}/api/v1/reports/${reportId}/manual-claim`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      Authorization: `Bearer ${authToken}`,
     },
     body: JSON.stringify(payload),
   });

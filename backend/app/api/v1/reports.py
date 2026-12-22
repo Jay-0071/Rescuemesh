@@ -6,13 +6,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.deps import require_operator
 from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.models.claim import Claim
 from app.models.incident import Incident
 from app.models.report import Report
-from app.schemas.claim import ClaimRead, ExtractedReportData
+from app.models.user import User
+from app.schemas.claim import ExtractedReportData
 from app.schemas.report import ReportCreate, ReportRead
+from app.services.audit_service import record_audit_log
 from app.services.extraction import extract_with_llm
 from app.services.incident_service import assign_report_to_incident, refresh_incident_summary
 
@@ -124,6 +127,7 @@ def submit_manual_claim(
     report_id: uuid.UUID,
     payload: ExtractedReportData,
     db: Session = Depends(get_db),
+    actor: User = Depends(require_operator),
 ) -> Report:
     """Record operator-entered claim facts for a report queued for manual entry."""
     report = db.scalar(
@@ -156,6 +160,14 @@ def submit_manual_claim(
         if incident is not None:
             refresh_incident_summary(db, incident, trigger="manual_claim_entered")
 
+    record_audit_log(
+        db,
+        actor=actor,
+        action="manual_claim_entered",
+        entity_type="report",
+        entity_id=str(report.id),
+        details={"incident_type": payload.incident_type, "life_threat_signal": payload.life_threat_signal},
+    )
     db.commit()
     reloaded = db.scalar(
         select(Report).options(selectinload(Report.claims)).where(Report.id == report.id)

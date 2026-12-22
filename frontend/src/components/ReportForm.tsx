@@ -3,14 +3,23 @@ import {
   REPORT_TYPES,
   type ReportType,
   type SubmitReportResult,
-  submitReport,
 } from "../api/reports";
+import {
+  type QueuedReportRecord,
+  submitOrQueueReport,
+} from "../offline/reportQueue";
 
 interface ReportFormProps {
   latitude: string;
   longitude: string;
+  isOnline: boolean;
+  queuedReports: QueuedReportRecord[];
+  syncingQueue: boolean;
   onLocationChange: (latitude: string, longitude: string) => void;
   onSubmitted: (result: SubmitReportResult) => void;
+  onQueuedOffline: () => void;
+  onSyncNow: () => void;
+  onClearSynced: () => void;
 }
 
 function generateClientId(): string {
@@ -23,8 +32,14 @@ function generateClientId(): string {
 export function ReportForm({
   latitude,
   longitude,
+  isOnline,
+  queuedReports,
+  syncingQueue,
   onLocationChange,
   onSubmitted,
+  onQueuedOffline,
+  onSyncNow,
+  onClearSynced,
 }: ReportFormProps) {
   const [clientId, setClientId] = useState<string>(() => generateClientId());
   const [lastSubmittedClientId, setLastSubmittedClientId] = useState<string | null>(null);
@@ -68,7 +83,7 @@ export function ReportForm({
 
     setSubmitting(true);
     try {
-      const result = await submitReport({
+      const outcome = await submitOrQueueReport({
         client_id: clientId.trim(),
         description,
         type,
@@ -79,6 +94,20 @@ export function ReportForm({
         captured_at: new Date().toISOString(),
       });
 
+      if (outcome.mode === "offline_queued") {
+        setLastSubmittedClientId(outcome.record.client_id);
+        setNotice(
+          `Saved on phone (offline ID ${outcome.record.client_id.slice(0, 8)}…). Will sync once reconnected.`
+        );
+        setDescription("");
+        setPeopleAffected("1");
+        setLifeDanger(false);
+        setClientId(generateClientId());
+        onQueuedOffline();
+        return;
+      }
+
+      const result = outcome.result;
       setLastSubmittedClientId(result.report.client_id);
       if (result.duplicate) {
         setNotice(
@@ -267,9 +296,81 @@ export function ReportForm({
           disabled={submitting}
           className="w-full rounded-lg bg-sky-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {submitting ? "Submitting..." : "Submit Report"}
+          {submitting
+            ? "Saving..."
+            : isOnline
+              ? "Submit Report"
+              : "Save Report on Phone (Offline)"}
         </button>
       </form>
+
+      {queuedReports.length > 0 && (
+        <div className="mt-5 border-t border-slate-800 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-300">
+              Offline Sync Queue ({queuedReports.length})
+            </h3>
+            <div className="flex items-center gap-2">
+              {queuedReports.some((item) => item.status === "saved_on_phone") && (
+                <button
+                  type="button"
+                  onClick={onSyncNow}
+                  disabled={!isOnline || syncingQueue}
+                  className="rounded border border-sky-500/50 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
+                >
+                  {syncingQueue ? "Syncing..." : "Sync now"}
+                </button>
+              )}
+              {queuedReports.some((item) => item.status === "received_by_server") && (
+                <button
+                  type="button"
+                  onClick={onClearSynced}
+                  className="text-[11px] text-slate-400 hover:underline"
+                >
+                  Clear synced
+                </button>
+              )}
+            </div>
+          </div>
+
+          <ul className="mt-2.5 space-y-2">
+            {queuedReports.map((item) => (
+              <li
+                key={item.client_id}
+                className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      item.status === "received_by_server"
+                        ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
+                        : item.status === "syncing"
+                          ? "border border-sky-500/40 bg-sky-500/15 text-sky-200"
+                          : "border border-amber-500/40 bg-amber-500/15 text-amber-200"
+                    }`}
+                  >
+                    {item.status === "received_by_server"
+                      ? "Received by server"
+                      : item.status === "syncing"
+                        ? "Syncing..."
+                        : "Saved on phone"}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500">
+                    {item.client_id.slice(0, 8)}…
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-slate-200">{item.payload.description}</p>
+                <p className="mt-0.5 text-[10px] text-slate-500">
+                  Captured: {new Date(item.payload.captured_at).toLocaleTimeString()}
+                  {item.synced_at
+                    ? ` · Synced: ${new Date(item.synced_at).toLocaleTimeString()}`
+                    : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }

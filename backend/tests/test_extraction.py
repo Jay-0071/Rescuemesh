@@ -11,11 +11,14 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_operator
 from app.core.config import Settings, get_settings
 from app.db.session import engine, get_db
 from app.main import app
 from app.models.claim import Claim
+from app.models.user import User
 from app.schemas.claim import ExtractedReportData
+from app.services.auth import hash_password
 from app.services.extraction import (
     build_extraction_messages,
     extract_rule_fallback,
@@ -42,11 +45,23 @@ def db_session() -> Generator[Session, None, None]:
 def _make_client(
     db_session: Session, settings: Settings
 ) -> Generator[TestClient, None, None]:
+    op = User(
+        username=f"op-ext-{uuid.uuid4().hex[:8]}",
+        full_name="Test Operator",
+        role="operator",
+        password_hash=hash_password("test-pass"),
+        is_active=True,
+    )
+    db_session.add(op)
+    db_session.commit()
+    db_session.refresh(op)
+
     def _override_db() -> Generator[Session, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = _override_db
     app.dependency_overrides[get_settings] = lambda: settings
+    app.dependency_overrides[require_operator] = lambda: op
     try:
         with TestClient(app) as client:
             yield client

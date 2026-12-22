@@ -12,12 +12,19 @@ class Settings(BaseSettings):
     app_name: str = "RESCUEMESH API"
     app_version: str = "0.1.0"
     database_url: str = "postgresql+psycopg://localhost:5432/rescuemesh"
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "http://localhost:4173,http://127.0.0.1:4173"
+    )
     llm_enabled: bool = False
     llm_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     llm_api_key: str = ""
     llm_model: str = "gemini-2.5-flash"
     llm_timeout_seconds: float = 10.0
+    auth_secret_key: str = ""
+    auth_token_ttl_hours: int = 12
+    dev_operator_username: str = ""
+    dev_operator_password: str = ""
 
     model_config = SettingsConfigDict(
         env_file=(str(ROOT_DIR / ".env"), ".env"),

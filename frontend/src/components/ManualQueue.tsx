@@ -11,6 +11,7 @@ interface ManualQueueProps {
   reports: Report[];
   loading: boolean;
   error: string | null;
+  authToken: string | null;
   onRefresh: () => void;
   onClaimSaved: () => void;
 }
@@ -21,9 +22,11 @@ function isValidReportType(value: string): value is ReportType {
 
 function ManualClaimCard({
   report,
+  authToken,
   onSaved,
 }: {
   report: Report;
+  authToken: string | null;
   onSaved: () => void;
 }) {
   const [incidentType, setIncidentType] = useState<ReportType>(
@@ -52,16 +55,20 @@ function ManualClaimCard({
 
     setSaving(true);
     try {
-      await submitManualClaim(report.id, {
-        incident_type: incidentType,
-        language,
-        life_threat_signal: lifeThreatSignal,
-        people_affected_estimate: parsedPeople,
-        location_landmark: landmark.trim() || null,
-        summary: summary.trim(),
-        vulnerability_flags: [],
-        needs: [],
-      });
+      await submitManualClaim(
+        report.id,
+        {
+          incident_type: incidentType,
+          language,
+          life_threat_signal: lifeThreatSignal,
+          people_affected_estimate: parsedPeople,
+          location_landmark: landmark.trim() || null,
+          summary: summary.trim(),
+          vulnerability_flags: [],
+          needs: [],
+        },
+        authToken
+      );
       onSaved();
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Failed to save manual claim.");
@@ -185,10 +192,10 @@ function ManualClaimCard({
 
       <button
         type="submit"
-        disabled={saving}
+        disabled={saving || !authToken}
         className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
       >
-        {saving ? "Saving..." : "Save Manual Claim"}
+        {saving ? "Saving..." : authToken ? "Save Manual Claim" : "Sign in to save"}
       </button>
     </form>
   );
@@ -198,6 +205,7 @@ export function ManualQueue({
   reports,
   loading,
   error,
+  authToken,
   onRefresh,
   onClaimSaved,
 }: ManualQueueProps) {
@@ -237,7 +245,12 @@ export function ManualQueue({
 
       <div className="space-y-3">
         {reports.map((report) => (
-          <ManualClaimCard key={report.id} report={report} onSaved={onClaimSaved} />
+          <ManualClaimCard
+            key={report.id}
+            report={report}
+            authToken={authToken}
+            onSaved={onClaimSaved}
+          />
         ))}
       </div>
     </section>

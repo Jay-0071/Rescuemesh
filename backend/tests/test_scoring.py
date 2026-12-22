@@ -7,9 +7,12 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_operator
 from app.db.session import engine, get_db
 from app.main import app
 from app.models.score_history import ScoreHistory
+from app.models.user import User
+from app.services.auth import hash_password
 from app.services.scoring import (
     ConfidenceInputs,
     PriorityInputs,
@@ -38,11 +41,22 @@ def db_session() -> Generator[Session, None, None]:
 @pytest.fixture
 def client(db_session: Session) -> Generator[TestClient, None, None]:
     """Provide a FastAPI TestClient backed by the rolled-back DB session."""
+    op = User(
+        username=f"op-scr-{uuid.uuid4().hex[:8]}",
+        full_name="Test Operator",
+        role="operator",
+        password_hash=hash_password("test-pass"),
+        is_active=True,
+    )
+    db_session.add(op)
+    db_session.commit()
+    db_session.refresh(op)
 
     def _override_get_db() -> Generator[Session, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[require_operator] = lambda: op
     try:
         with TestClient(app) as test_client:
             yield test_client

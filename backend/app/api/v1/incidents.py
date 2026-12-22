@@ -4,11 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.api.deps import require_operator
 from app.db.session import get_db
 from app.models.incident import Incident
 from app.models.report import Report
 from app.models.report_link import ReportLink
 from app.models.score_history import ScoreHistory
+from app.models.user import User
 from app.schemas.incident import (
     IncidentMergeRequest,
     IncidentRead,
@@ -16,6 +18,7 @@ from app.schemas.incident import (
     IncidentSplitResponse,
 )
 from app.schemas.report import ReportRead
+from app.services.audit_service import record_audit_log
 from app.services.incident_service import merge_incidents, split_incident
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
@@ -96,6 +99,7 @@ def merge_incident_endpoint(
     incident_id: uuid.UUID,
     payload: IncidentMergeRequest,
     db: Session = Depends(get_db),
+    actor: User = Depends(require_operator),
 ) -> IncidentRead:
     """Merge one or more source incidents into the target incident."""
     target = db.get(Incident, incident_id)
@@ -122,6 +126,15 @@ def merge_incident_endpoint(
         sources.append(src)
 
     updated = merge_incidents(db, target, sources, reason=payload.reason)
+    record_audit_log(
+        db,
+        actor=actor,
+        action="incident_merged",
+        entity_type="incident",
+        entity_id=str(updated.id),
+        details={"source_incident_ids": [str(s.id) for s in sources], "reason": payload.reason},
+    )
+    db.commit()
     return _serialize_incident(db, updated)
 
 
@@ -130,6 +143,7 @@ def split_incident_endpoint(
     incident_id: uuid.UUID,
     payload: IncidentSplitRequest,
     db: Session = Depends(get_db),
+    actor: User = Depends(require_operator),
 ) -> IncidentSplitResponse:
     """Split selected reports out of an incident into a new incident."""
     source = db.get(Incident, incident_id)
@@ -159,6 +173,19 @@ def split_incident_endpoint(
     original, new_incident = split_incident(
         db, source, split_reports, remaining_reports, reason=payload.reason
     )
+    record_audit_log(
+        db,
+        actor=actor,
+        action="incident_split",
+        entity_type="incident",
+        entity_id=str(original.id),
+        details={
+            "new_incident_id": str(new_incident.id),
+            "report_ids": [str(r.id) for r in split_reports],
+            "reason": payload.reason,
+        },
+    )
+    db.commit()
     return IncidentSplitResponse(
         original_incident=_serialize_incident(db, original),
         new_incident=_serialize_incident(db, new_incident),

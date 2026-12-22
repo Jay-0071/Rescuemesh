@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 import uuid
 
@@ -34,7 +34,10 @@ class ScoreHistory(Base):
     priority_score: Mapped[float] = mapped_column(Float(precision=53), nullable=False)
     priority_reason: Mapped[str] = mapped_column(Text, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now()
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        server_default=func.now(),
     )
 
     incident: Mapped["Incident"] = relationship("Incident", back_populates="score_history")

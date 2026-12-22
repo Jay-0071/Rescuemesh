@@ -5,6 +5,7 @@ interface IncidentListProps {
   incidents: Incident[];
   loading: boolean;
   error: string | null;
+  authToken: string | null;
   onSelectReport: (reportId: string) => void;
   onRefresh: () => void;
   onMutated: () => void;
@@ -14,6 +15,7 @@ export function IncidentList({
   incidents,
   loading,
   error,
+  authToken,
   onSelectReport,
   onRefresh,
   onMutated,
@@ -48,7 +50,8 @@ export function IncidentList({
       const merged = await mergeIncidents(
         targetId,
         sourceIds,
-        "Operator merged selected incidents in triage view"
+        "Operator merged selected incidents in triage view",
+        authToken
       );
       setSelectedForMerge([]);
       setActionNotice(`Merged ${sourceIds.length + 1} incidents into "${merged.title}".`);
@@ -68,7 +71,8 @@ export function IncidentList({
       const result = await splitIncident(
         incidentId,
         [reportId],
-        "Operator split report into separate incident"
+        "Operator split report into separate incident",
+        authToken
       );
       setSelectedForMerge((prev) => prev.filter((id) => id !== incidentId));
       setActionNotice(

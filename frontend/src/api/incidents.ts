@@ -84,13 +84,18 @@ export async function fetchIncidents(signal?: AbortSignal): Promise<Incident[]> 
 export async function mergeIncidents(
   targetIncidentId: string,
   sourceIncidentIds: string[],
-  reason?: string
+  reason: string | undefined,
+  authToken: string | null
 ): Promise<Incident> {
+  if (!authToken) {
+    throw new Error("Operator sign-in required to merge incidents.");
+  }
   const response = await fetch(`${API_BASE_URL}/api/v1/incidents/${targetIncidentId}/merge`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      Authorization: `Bearer ${authToken}`,
     },
     body: JSON.stringify({
       source_incident_ids: sourceIncidentIds,
@@ -106,13 +111,18 @@ export async function mergeIncidents(
 export async function splitIncident(
   incidentId: string,
   reportIds: string[],
-  reason?: string
+  reason: string | undefined,
+  authToken: string | null
 ): Promise<IncidentSplitResponse> {
+  if (!authToken) {
+    throw new Error("Operator sign-in required to split incidents.");
+  }
   const response = await fetch(`${API_BASE_URL}/api/v1/incidents/${incidentId}/split`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
+      Authorization: `Bearer ${authToken}`,
     },
     body: JSON.stringify({
       report_ids: reportIds,
