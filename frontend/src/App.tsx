@@ -1,45 +1,85 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchHealth, type HealthStatus } from "./api/health";
+import { fetchReports, type Report, type SubmitReportResult } from "./api/reports";
+import { ReportForm } from "./components/ReportForm";
+import { ReportList } from "./components/ReportList";
+import { ReportMap } from "./components/ReportMap";
 
-type LoadState =
+type HealthLoadState =
   | { kind: "loading" }
-  | { kind: "loaded"; httpStatus: number; data: HealthStatus; checkedAt: string }
-  | { kind: "error"; message: string; checkedAt: string };
+  | { kind: "loaded"; httpStatus: number; data: HealthStatus }
+  | { kind: "error" };
 
 export default function App() {
-  const [state, setState] = useState<LoadState>({ kind: "loading" });
+  const [healthState, setHealthState] = useState<HealthLoadState>({ kind: "loading" });
+  const [reports, setReports] = useState<Report[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(true);
+  const [reportsError, setReportsError] = useState<string | null>(null);
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
+  const [latitude, setLatitude] = useState("8.5241");
+  const [longitude, setLongitude] = useState("76.9366");
 
   const loadHealth = useCallback(async (signal?: AbortSignal) => {
-    setState({ kind: "loading" });
+    setHealthState({ kind: "loading" });
     try {
       const result = await fetchHealth(signal);
-      setState({
+      setHealthState({
         kind: "loaded",
         httpStatus: result.httpStatus,
         data: result.data,
-        checkedAt: new Date().toLocaleTimeString(),
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         return;
       }
-      const message =
-        err instanceof Error ? err.message : "Unable to reach backend /health endpoint.";
-      setState({
-        kind: "error",
-        message,
-        checkedAt: new Date().toLocaleTimeString(),
-      });
+      setHealthState({ kind: "error" });
+    }
+  }, []);
+
+  const loadReports = useCallback(async (signal?: AbortSignal) => {
+    setReportsLoading(true);
+    setReportsError(null);
+    try {
+      const data = await fetchReports(signal);
+      setReports(data);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      setReportsError(err instanceof Error ? err.message : "Failed to load reports.");
+    } finally {
+      setReportsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     void loadHealth(controller.signal);
+    void loadReports(controller.signal);
     return () => controller.abort();
-  }, [loadHealth]);
+  }, [loadHealth, loadReports]);
 
-  const isHealthy = state.kind === "loaded" && state.httpStatus === 200 && state.data.status === "ok";
+  const draftLocation = useMemo(() => {
+    const lat = Number(latitude);
+    const lon = Number(longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      return null;
+    }
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      return null;
+    }
+    return { latitude: lat, longitude: lon };
+  }, [latitude, longitude]);
+
+  function handleSubmitted(result: SubmitReportResult) {
+    setSelectedReportId(result.report.id);
+    void loadReports();
+  }
+
+  const isHealthy =
+    healthState.kind === "loaded" &&
+    healthState.httpStatus === 200 &&
+    healthState.data.status === "ok";
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -47,107 +87,79 @@ export default function App() {
         Prototype notice: RESCUEMESH is a decision-support demo using synthetic data, not an emergency service.
       </div>
 
-      <main className="mx-auto max-w-3xl px-6 py-12">
-        <header className="mb-8">
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs font-medium text-slate-300">
-            Phase 0 Setup
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-white">RESCUEMESH</h1>
+            <p className="mt-1 text-xs text-slate-400">
+              Phase 1: Synthetic disaster report intake and triage map
+            </p>
           </div>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight text-white">RESCUEMESH</h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Trust-aware disaster report triage prototype: turning emergency reports into explainable rescue intelligence.
-          </p>
-        </header>
 
-        <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6 shadow-lg">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-base font-semibold text-white">System Health (/health)</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Live connectivity status across the FastAPI backend and PostgreSQL/PostGIS database.
-              </p>
-            </div>
+          <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                healthState.kind === "loading"
+                  ? "bg-slate-400"
+                  : isHealthy
+                    ? "bg-emerald-400"
+                    : "bg-rose-400"
+              }`}
+            />
+            <span className="text-slate-300">
+              {healthState.kind === "loading"
+                ? "Checking /health..."
+                : isHealthy
+                  ? "API & PostGIS OK"
+                  : healthState.kind === "loaded"
+                    ? `API ${healthState.data.status} (DB ${healthState.data.database})`
+                    : "API unreachable"}
+            </span>
             <button
               type="button"
               onClick={() => void loadHealth()}
-              disabled={state.kind === "loading"}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-100 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="ml-1 text-sky-400 hover:underline"
             >
-              {state.kind === "loading" ? "Checking..." : "Refresh"}
+              Check
             </button>
           </div>
+        </header>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-              <p className="text-xs uppercase tracking-wider text-slate-400">API Status</p>
-              <p
-                className={`mt-2 text-lg font-semibold ${
-                  state.kind === "loading"
-                    ? "text-slate-300"
-                    : isHealthy
-                      ? "text-emerald-400"
-                      : state.kind === "loaded"
-                        ? "text-amber-400"
-                        : "text-rose-400"
-                }`}
-              >
-                {state.kind === "loading"
-                  ? "Checking..."
-                  : state.kind === "loaded"
-                    ? `${state.data.status.toUpperCase()} (${state.httpStatus})`
-                    : "UNREACHABLE"}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-              <p className="text-xs uppercase tracking-wider text-slate-400">Database</p>
-              <p
-                className={`mt-2 text-lg font-semibold ${
-                  state.kind === "loaded" && state.data.database === "ok"
-                    ? "text-emerald-400"
-                    : state.kind === "loading"
-                      ? "text-slate-300"
-                      : "text-rose-400"
-                }`}
-              >
-                {state.kind === "loading"
-                  ? "Checking..."
-                  : state.kind === "loaded"
-                    ? state.data.database.toUpperCase()
-                    : "UNKNOWN"}
-              </p>
-            </div>
-
-            <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-              <p className="text-xs uppercase tracking-wider text-slate-400">PostGIS</p>
-              <p className="mt-2 truncate text-sm font-medium text-slate-200">
-                {state.kind === "loading"
-                  ? "Checking..."
-                  : state.kind === "loaded" && state.data.postgis_version
-                    ? state.data.postgis_version
-                    : "Not available"}
-              </p>
-            </div>
+        <div className="grid gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-5">
+            <ReportForm
+              latitude={latitude}
+              longitude={longitude}
+              onLocationChange={(lat, lon) => {
+                setLatitude(lat);
+                setLongitude(lon);
+              }}
+              onSubmitted={handleSubmitted}
+            />
           </div>
 
-          {state.kind === "error" && (
-            <div className="mt-4 rounded-lg border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-200">
-              Failed to reach backend: {state.message}. Make sure FastAPI is running on port 8000.
-            </div>
-          )}
+          <div className="space-y-6 lg:col-span-7">
+            <ReportMap
+              reports={reports}
+              draftLocation={draftLocation}
+              selectedReportId={selectedReportId}
+              onPickLocation={(lat, lon) => {
+                setLatitude(String(lat));
+                setLongitude(String(lon));
+              }}
+              onSelectReport={setSelectedReportId}
+            />
 
-          {state.kind !== "loading" && (
-            <p className="mt-4 text-xs text-slate-500">Last checked at {state.checkedAt}</p>
-          )}
-        </section>
-
-        <section className="mt-6 rounded-xl border border-slate-800 bg-slate-900/40 p-5">
-          <h3 className="text-sm font-semibold text-slate-200">Stack Baseline Ready</h3>
-          <ul className="mt-3 space-y-1.5 text-xs text-slate-400">
-            <li>• Frontend: React + TypeScript + Vite + Tailwind CSS + Leaflet</li>
-            <li>• Backend: Python + FastAPI + Pydantic v2 + SQLAlchemy + Alembic</li>
-            <li>• Database: PostgreSQL + PostGIS (Docker Compose)</li>
-          </ul>
-        </section>
+            <ReportList
+              reports={reports}
+              selectedReportId={selectedReportId}
+              loading={reportsLoading}
+              error={reportsError}
+              onSelectReport={setSelectedReportId}
+              onRefresh={() => void loadReports()}
+            />
+          </div>
+        </div>
       </main>
     </div>
   );

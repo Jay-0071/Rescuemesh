@@ -1,0 +1,106 @@
+export type ReportType =
+  | "flood"
+  | "trapped"
+  | "medical"
+  | "landslide"
+  | "infrastructure"
+  | "supply"
+  | "other";
+
+export const REPORT_TYPES: ReadonlyArray<{ value: ReportType; label: string }> = [
+  { value: "flood", label: "Flood / Waterlogging" },
+  { value: "trapped", label: "People Trapped" },
+  { value: "medical", label: "Medical Emergency" },
+  { value: "landslide", label: "Landslide" },
+  { value: "infrastructure", label: "Road / Power / Bridge Damage" },
+  { value: "supply", label: "Food / Water / Shelter Need" },
+  { value: "other", label: "Other" },
+];
+
+export interface Report {
+  id: string;
+  client_id: string;
+  description: string;
+  type: ReportType | string;
+  latitude: number;
+  longitude: number;
+  people_affected: number;
+  life_danger: boolean;
+  captured_at: string;
+  received_at: string;
+}
+
+export interface CreateReportPayload {
+  client_id: string;
+  description: string;
+  type: ReportType;
+  latitude: number;
+  longitude: number;
+  people_affected: number;
+  life_danger: boolean;
+  captured_at: string;
+}
+
+export interface SubmitReportResult {
+  report: Report;
+  duplicate: boolean;
+}
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+async function extractErrorMessage(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") {
+      return body.detail;
+    }
+    if (Array.isArray(body.detail)) {
+      return body.detail
+        .map((item) => {
+          if (typeof item === "object" && item !== null && "msg" in item) {
+            return String((item as { msg: unknown }).msg);
+          }
+          return JSON.stringify(item);
+        })
+        .join("; ");
+    }
+  } catch {
+    // Ignore non-JSON error body
+  }
+  return `Request failed with status ${response.status}`;
+}
+
+export async function fetchReports(signal?: AbortSignal): Promise<Report[]> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/reports`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+  return (await response.json()) as Report[];
+}
+
+export async function submitReport(
+  payload: CreateReportPayload
+): Promise<SubmitReportResult> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/reports`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response));
+  }
+
+  const report = (await response.json()) as Report;
+  return {
+    report,
+    duplicate: response.status === 200,
+  };
+}

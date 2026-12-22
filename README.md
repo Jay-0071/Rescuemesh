@@ -37,7 +37,7 @@ cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-alembic current
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -59,7 +59,7 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser to view the Phase 0 status page and live `/health` connectivity check.
+Open `http://localhost:5173` in your browser to submit synthetic reports, view the Leaflet triage map, and check live `/health` status.
 
 To create a production build check:
 ```powershell
