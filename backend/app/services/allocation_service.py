@@ -188,3 +188,48 @@ def reject_assignment(
     db.commit()
     db.refresh(assignment)
     return assignment
+
+
+def complete_assignment(
+    db: Session,
+    assignment: Assignment,
+    *,
+    actor: User,
+    note: str | None = None,
+) -> Assignment:
+    """Mark an approved dispatch complete and release its team back to available."""
+    if assignment.status != "approved":
+        raise AllocationConflictError(
+            f"Only approved assignments can be completed (current status: '{assignment.status}')."
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    assignment.status = "completed"
+    cleaned_note = (note or "").strip()
+    if cleaned_note:
+        assignment.decision_note = cleaned_note
+    assignment.decided_at = now_utc
+
+    resource = db.get(Resource, assignment.resource_id)
+    if resource is not None:
+        resource.is_available = True
+        resource.status = "available"
+        resource.updated_at = now_utc
+
+    db.flush()
+    record_audit_log(
+        db,
+        actor=actor,
+        action="allocation_completed",
+        entity_type="assignment",
+        entity_id=str(assignment.id),
+        details={
+            "incident_id": str(assignment.incident_id),
+            "resource_id": str(assignment.resource_id),
+            "resource_name": resource.name if resource is not None else "Unknown team",
+            "completion_note": cleaned_note or None,
+        },
+    )
+    db.commit()
+    db.refresh(assignment)
+    return assignment

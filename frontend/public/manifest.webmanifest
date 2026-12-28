@@ -1,0 +1,17 @@
+{
+  "name": "RESCUEMESH — Disaster Triage & Decision Support",
+  "short_name": "RESCUEMESH",
+  "description": "Trust-aware emergency report triage, explainable confidence and priority scoring, and human-approved dispatch.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

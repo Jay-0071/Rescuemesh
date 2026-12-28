@@ -16,6 +16,7 @@ from app.schemas.allocations import (
     ApproveRequest,
     AssignmentRead,
     AuditLogRead,
+    CompleteRequest,
     RecommendRequest,
     RejectRequest,
     ResourceCreate,
@@ -24,6 +25,7 @@ from app.schemas.allocations import (
 from app.services.allocation_service import (
     AllocationConflictError,
     approve_assignment,
+    complete_assignment,
     recommend_teams_for_incident,
     reject_assignment,
 )
@@ -164,6 +166,26 @@ def approve_allocation_endpoint(
     return _serialize_assignment(db, updated)
 
 
+@router.post("/allocations/{assignment_id}/complete", response_model=AssignmentRead)
+def complete_allocation_endpoint(
+    assignment_id: uuid.UUID,
+    payload: CompleteRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_operator),
+) -> AssignmentRead:
+    """Mark an approved dispatch mission complete and release the team."""
+    assignment = db.get(Assignment, assignment_id)
+    if assignment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found"
+        )
+    try:
+        updated = complete_assignment(db, assignment, actor=actor, note=payload.note)
+    except AllocationConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return _serialize_assignment(db, updated)
+
+
 @router.post("/allocations/{assignment_id}/reject", response_model=AssignmentRead)
 def reject_allocation_endpoint(
     assignment_id: uuid.UUID,
@@ -179,6 +201,26 @@ def reject_allocation_endpoint(
         )
     try:
         updated = reject_assignment(db, assignment, actor=actor, note=payload.note)
+    except AllocationConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    return _serialize_assignment(db, updated)
+
+
+@router.post("/allocations/{assignment_id}/complete", response_model=AssignmentRead)
+def complete_allocation_endpoint(
+    assignment_id: uuid.UUID,
+    payload: CompleteRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_operator),
+) -> AssignmentRead:
+    """Mark an approved dispatch mission complete and release the team."""
+    assignment = db.get(Assignment, assignment_id)
+    if assignment is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found"
+        )
+    try:
+        updated = complete_assignment(db, assignment, actor=actor, note=payload.note)
     except AllocationConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return _serialize_assignment(db, updated)

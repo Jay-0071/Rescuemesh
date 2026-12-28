@@ -142,3 +142,27 @@ export async function splitIncident(
   }
   return (await response.json()) as IncidentSplitResponse;
 }
+
+export async function updateIncidentStatus(
+  incidentId: string,
+  status: "open" | "in_progress" | "resolved",
+  authToken: string | null,
+  note?: string
+): Promise<Incident> {
+  if (!authToken) {
+    throw new Error("Operator sign-in required to update incident status.");
+  }
+  const response = await fetch(`${API_BASE_URL}/api/v1/incidents/${incidentId}/status`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      Authorization: `Bearer ${authToken}`,
+    },
+    body: JSON.stringify({ status, note: note || null }),
+  });
+  if (!response.ok) {
+    throw new Error(await parseError(response));
+  }
+  return (await response.json()) as Incident;
+}

@@ -286,3 +286,76 @@ def test_offline_reconnect_sync_preserves_capture_time_and_saves_once(
         select(func.count(Report.id)).where(Report.client_id == offline_cid)
     )
     assert count == 1
+
+
+def test_complete_allocation_and_update_incident_status(
+    client: TestClient, db_session: Session
+) -> None:
+    """Operators can complete an active dispatch (releasing the team) and resolve/reopen incidents."""
+    _create_user(db_session, username="op_lifecycle", role="operator", password="op-password")
+    headers = _login_headers(client, "op_lifecycle", "op-password")
+    team = client.post(
+        "/api/v1/resources",
+        json={
+            "name": f"Release Boat {uuid.uuid4().hex[:6]}",
+            "team_type": "boat_rescue",
+            "capabilities": ["trapped", "flood"],
+            "latitude": 8.485,
+            "longitude": 76.950,
+            "is_available": True,
+        },
+        headers=headers,
+    ).json()
+
+    report = client.post(
+        "/api/v1/reports",
+        json={
+            "client_id": f"lifecycle-{uuid.uuid4()}",
+            "description": "Two stranded residents near flooded canal",
+            "type": "trapped",
+            "latitude": 8.485,
+            "longitude": 76.950,
+            "people_affected": 2,
+            "life_danger": True,
+        },
+    ).json()
+    incident_id = report["incident_id"]
+
+    recs = client.post(
+        "/api/v1/allocations/recommend",
+        json={"incident_id": incident_id, "limit": 5},
+        headers=headers,
+    ).json()
+    assignment_id = next(r["id"] for r in recs if r["resource_id"] == team["id"])
+
+    approved = client.post(
+        f"/api/v1/allocations/{assignment_id}/approve",
+        json={"access_confirmed": True, "note": "Clear canal access"},
+        headers=headers,
+    )
+    assert approved.status_code == 200
+
+    completed = client.post(
+        f"/api/v1/allocations/{assignment_id}/complete",
+        json={"note": "Residents evacuated safely"},
+        headers=headers,
+    )
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "completed"
+
+    teams_after = client.get("/api/v1/resources", headers=headers).json()
+    released_team = next(t for t in teams_after if t["id"] == team["id"])
+    assert released_team["is_available"] is True
+    assert released_team["status"] == "available"
+
+    status_resp = client.patch(
+        f"/api/v1/incidents/{incident_id}/status",
+        json={"status": "resolved", "note": "Evacuation finished"},
+        headers=headers,
+    )
+    assert status_resp.status_code == 200
+    assert status_resp.json()["status"] == "resolved"
+
+    logs = client.get("/api/v1/audit-logs", headers=headers).json()
+    actions = {entry["action"] for entry in logs}
+    assert {"allocation_completed", "incident_status_updated"}.issubset(actions)

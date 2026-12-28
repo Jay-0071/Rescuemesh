@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     llm_enabled: bool = False
     llm_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     llm_api_key: str = ""
-    llm_model: str = "gemini-2.5-flash"
+    llm_model: str = "gemini-3.5-flash-lite"
     llm_timeout_seconds: float = 10.0
     auth_secret_key: str = ""
     auth_token_ttl_hours: int = 12

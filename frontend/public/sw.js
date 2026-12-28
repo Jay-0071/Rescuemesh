@@ -1,5 +1,5 @@
-const CACHE_NAME = "rescuemesh-shell-v1";
-const APP_SHELL_URLS = ["/", "/index.html"];
+const CACHE_NAME = "rescuemesh-shell-v3";
+const APP_SHELL_URLS = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

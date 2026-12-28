@@ -89,3 +89,10 @@ class IncidentSplitResponse(BaseModel):
 
     original_incident: IncidentRead
     new_incident: IncidentRead
+
+
+class IncidentStatusUpdateRequest(BaseModel):
+    """Operator request to transition an incident lifecycle status."""
+
+    status: Literal["open", "in_progress", "resolved"]
+    note: str | None = Field(default=None, max_length=400)

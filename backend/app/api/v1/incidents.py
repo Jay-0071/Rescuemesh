@@ -16,6 +16,7 @@ from app.schemas.incident import (
     IncidentRead,
     IncidentSplitRequest,
     IncidentSplitResponse,
+    IncidentStatusUpdateRequest,
 )
 from app.services.audit_service import record_audit_log
 from app.services.incident_service import merge_incidents, split_incident
@@ -188,3 +189,36 @@ def split_incident_endpoint(
         original_incident=_load_and_serialize(db, original, is_operator=True),
         new_incident=_load_and_serialize(db, new_incident, is_operator=True),
     )
+
+
+@router.patch("/{incident_id}/status", response_model=IncidentRead)
+def update_incident_status_endpoint(
+    incident_id: uuid.UUID,
+    payload: IncidentStatusUpdateRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_operator),
+) -> IncidentRead:
+    """Update incident operational lifecycle status with audit logging."""
+    incident = db.get(Incident, incident_id)
+    if incident is None or incident.status == "merged":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Incident not found"
+        )
+
+    previous_status = incident.status
+    incident.status = payload.status
+    record_audit_log(
+        db,
+        actor=actor,
+        action="incident_status_updated",
+        entity_type="incident",
+        entity_id=str(incident.id),
+        details={
+            "previous_status": previous_status,
+            "new_status": payload.status,
+            "note": (payload.note or "").strip() or None,
+        },
+    )
+    db.commit()
+    db.refresh(incident)
+    return _load_and_serialize(db, incident, is_operator=True)

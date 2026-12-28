@@ -83,6 +83,12 @@ class RejectRequest(BaseModel):
     note: str | None = Field(default=None, max_length=400)
 
 
+class CompleteRequest(BaseModel):
+    """Optional completion note when releasing a dispatched team."""
+
+    note: str | None = Field(default=None, max_length=400)
+
+
 class AssignmentRead(BaseModel):
     """Resource recommendation/approval with embedded team summary."""
 

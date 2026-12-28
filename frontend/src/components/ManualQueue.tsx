@@ -6,14 +6,18 @@ import {
   type ReportType,
   submitManualClaim,
 } from "../api/reports";
+import { LockIcon, RefreshIcon } from "./Icons";
+import type { ToastItem } from "./ToastHost";
 
 interface ManualQueueProps {
   reports: Report[];
   loading: boolean;
   error: string | null;
   authToken: string | null;
+  onOpenLogin: () => void;
   onRefresh: () => void;
   onClaimSaved: () => void;
+  onToast: (toast: Omit<ToastItem, "id">) => void;
 }
 
 function isValidReportType(value: string): value is ReportType {
@@ -24,10 +28,12 @@ function ManualClaimCard({
   report,
   authToken,
   onSaved,
+  onToast,
 }: {
   report: Report;
   authToken: string | null;
   onSaved: () => void;
+  onToast: (toast: Omit<ToastItem, "id">) => void;
 }) {
   const [incidentType, setIncidentType] = useState<ReportType>(
     isValidReportType(report.type) ? report.type : "other"
@@ -38,18 +44,16 @@ function ManualClaimCard({
   const [landmark, setLandmark] = useState("");
   const [summary, setSummary] = useState(() => report.description.slice(0, 240));
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaveError(null);
     const parsedPeople = peopleEstimate.trim() === "" ? null : Number(peopleEstimate);
     if (parsedPeople !== null && (!Number.isInteger(parsedPeople) || parsedPeople < 0)) {
-      setSaveError("People estimate must be empty or a non-negative integer.");
+      onToast({ tone: "error", title: "Invalid people estimate" });
       return;
     }
     if (!summary.trim()) {
-      setSaveError("Summary is required.");
+      onToast({ tone: "error", title: "Structured summary is required" });
       return;
     }
 
@@ -69,9 +73,14 @@ function ManualClaimCard({
         },
         authToken
       );
+      onToast({ tone: "success", title: "Manual claim saved & triage updated" });
       onSaved();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Failed to save manual claim.");
+      onToast({
+        tone: "error",
+        title: "Failed to save claim",
+        detail: err instanceof Error ? err.message : undefined,
+      });
     } finally {
       setSaving(false);
     }
@@ -80,25 +89,25 @@ function ManualClaimCard({
   return (
     <form
       onSubmit={(e) => void handleSubmit(e)}
-      className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 text-xs"
+      className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-xs"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {report.life_danger && (
-            <span className="rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
+            <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
               LIFE DANGER
             </span>
           )}
-          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+          <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-200">
             Pending manual entry
           </span>
         </div>
-        <span className="text-[11px] text-slate-400">
+        <span className="font-mono text-[10px] tabular-nums text-slate-400">
           {report.latitude.toFixed(4)}, {report.longitude.toFixed(4)}
         </span>
       </div>
 
-      <p className="whitespace-pre-wrap break-words rounded border border-slate-800 bg-slate-900/70 p-2.5 text-slate-100">
+      <p className="whitespace-pre-wrap break-words rounded-lg border border-slate-800 bg-slate-950/80 p-3 text-slate-100">
         {report.description}
       </p>
 
@@ -112,7 +121,7 @@ function ManualClaimCard({
           <select
             value={incidentType}
             onChange={(e) => setIncidentType(e.target.value as ReportType)}
-            className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
           >
             {REPORT_TYPES.map((item) => (
               <option key={item.value} value={item.value}>
@@ -127,7 +136,7 @@ function ManualClaimCard({
           <select
             value={language}
             onChange={(e) => setLanguage(e.target.value as ExtractionLanguage)}
-            className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
           >
             <option value="en">English (en)</option>
             <option value="ml">Malayalam (ml)</option>
@@ -143,7 +152,7 @@ function ManualClaimCard({
             min={0}
             value={peopleEstimate}
             onChange={(e) => setPeopleEstimate(e.target.value)}
-            className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
           />
         </div>
       </div>
@@ -157,11 +166,11 @@ function ManualClaimCard({
             value={landmark}
             onChange={(e) => setLandmark(e.target.value)}
             placeholder="e.g. Chalai market lane"
-            className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+            className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
           />
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 self-end rounded border border-slate-800 bg-slate-900/70 px-2.5 py-1.5">
+        <label className="flex cursor-pointer items-center gap-2 self-end rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
           <input
             type="checkbox"
             checked={lifeThreatSignal}
@@ -180,22 +189,16 @@ function ManualClaimCard({
           required
           value={summary}
           onChange={(e) => setSummary(e.target.value)}
-          className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100"
+          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
         />
       </div>
-
-      {saveError && (
-        <div className="rounded border border-rose-500/40 bg-rose-500/10 p-2 text-rose-200">
-          {saveError}
-        </div>
-      )}
 
       <button
         type="submit"
         disabled={saving || !authToken}
-        className="rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+        className="rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
       >
-        {saving ? "Saving..." : authToken ? "Save Manual Claim" : "Sign in to save"}
+        {saving ? "Saving..." : "Save Manual Claim"}
       </button>
     </form>
   );
@@ -206,18 +209,42 @@ export function ManualQueue({
   loading,
   error,
   authToken,
+  onOpenLogin,
   onRefresh,
   onClaimSaved,
+  onToast,
 }: ManualQueueProps) {
+  if (!authToken) {
+    return (
+      <section className="rounded-2xl border border-slate-800 bg-[#0d1422] p-8 text-center shadow-2xl">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
+          <LockIcon className="h-5 w-5" />
+        </div>
+        <h2 className="mt-3 text-sm font-semibold text-white">Manual Fallback Queue</h2>
+        <p className="mt-1 text-xs text-slate-400">
+          Sign in as an operator to process reports queued while the LLM extractor is offline.
+        </p>
+        <button
+          type="button"
+          onClick={onOpenLogin}
+          className="mt-4 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
+        >
+          Operator Sign-In
+        </button>
+      </section>
+    );
+  }
+
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 shadow-lg">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+    <section className="rounded-2xl border border-slate-800/90 bg-[#0d1422] p-5 shadow-2xl">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-white">
             Manual Extraction Queue ({reports.length})
           </h2>
-          <p className="text-xs text-slate-400">
-            Reports saved when the LLM is off or unavailable wait here for manual structured entry.
+          <p className="mt-0.5 text-xs text-slate-400">
+            Reports saved while LLM extraction is disabled or unavailable wait here without losing
+            original data.
           </p>
         </div>
 
@@ -225,21 +252,22 @@ export function ManualQueue({
           type="button"
           onClick={onRefresh}
           disabled={loading}
-          className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
         >
-          {loading ? "Loading..." : "Refresh"}
+          <RefreshIcon className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          Refresh
         </button>
       </div>
 
       {error && (
-        <div className="mb-3 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+        <div className="mb-3 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
           {error}
         </div>
       )}
 
       {!loading && reports.length === 0 && !error && (
-        <div className="rounded-lg border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center text-xs text-slate-400">
-          No reports waiting for manual claim entry.
+        <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-400">
+          Queue clear — every report has either LLM-extracted or manually entered claims.
         </div>
       )}
 
@@ -250,6 +278,7 @@ export function ManualQueue({
             report={report}
             authToken={authToken}
             onSaved={onClaimSaved}
+            onToast={onToast}
           />
         ))}
       </div>

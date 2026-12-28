@@ -172,6 +172,22 @@ export async function rejectAllocation(
   return (await response.json()) as Assignment;
 }
 
+export async function completeAllocation(
+  token: string,
+  assignmentId: string,
+  note?: string
+): Promise<Assignment> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/allocations/${assignmentId}/complete`, {
+    method: "POST",
+    headers: headers(token, true),
+    body: JSON.stringify({ note: note || null }),
+  });
+  if (!response.ok) {
+    throw new Error(await extractError(response));
+  }
+  return (await response.json()) as Assignment;
+}
+
 export async function fetchAuditLogs(
   token: string,
   signal?: AbortSignal
