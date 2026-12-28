@@ -1,14 +1,32 @@
 # RESCUEMESH
 
-**Trust-aware disaster triage prototype: turning emergency reports into explainable rescue intelligence.**
+**Trust-aware disaster triage platform: turning incomplete, duplicated, and contradictory emergency reports into explainable rescue intelligence.**
 
-> **Disclaimer:** RESCUEMESH is a decision-support prototype using synthetic data. It is **not** an emergency service, and synthetic evaluation results below do not represent real-world disaster validation.
+> **Disclaimer:** RESCUEMESH is a research and decision-support prototype built around synthetic Thiruvananthapuram flood scenarios. It is **not** a real emergency service, and synthetic evaluation numbers below do not represent real-world operational validation.
 
-## Stack
+---
+
+## Project Overview
+
+During floods and severe disasters, citizen reports arrive across languages with duplicates, forwards, contradictions, and unreliable connectivity. Responders need to separate urgent life threats from noise while knowing *why* an incident ranks where it does.
+
+**RESCUEMESH** provides a dual-mode situational awareness dashboard and resilient field intake portal built around strict transparency and human oversight:
+
+- **Operations Map & Command Workspace:** Full-height Leaflet OpenStreetMap command map (dark/daylight basemap toggle) with pulsing Tier 1 clusters, public `~1.1 km` privacy radius zones, filterable layers (`Incidents`, `Reports`, `Rescue Teams`, `Dispatch Vectors`), English/Malayalam triage search, and a slide-over **Incident Inspector**.
+- **Explainable Scoring (Separate Confidence & Priority):**
+  - **Priority (`Tier 1` / `Tier 2`):** Life-threat reports (people trapped, drowning risk, serious injury, urgent medical need) automatically override into **Tier 1** above all other incidents—even while still unverified—and explain their $U, N, V, D$ factor weights.
+  - **Confidence (`T`):** Scored separately from $S$ (source reliability), $L$ (location precision), $R$ (recency), $C$ (independent corroboration), and $K$ (contradiction penalty). Uncorroborated single-source claims ($C = 0$) are explicitly capped at `0.50`.
+- **Untrusted Bilingual Extraction & Fallback:** Ingests **English** and **Malayalam** (`ml`) reports cleanly. Original report text is always stored verbatim and treated as untrusted data (resisting prompt injection). If the LLM API (`gemini-3.5-flash-lite` or OpenAI-compatible endpoint) is disabled or unavailable, reports save safely and route to a **Manual Extraction Queue**.
+- **Human-in-the-Loop Dispatch:** Filters synthetic rescue/relief teams by capability and ranks them by distance, requiring explicit operator confirmation of passable road/boat access before approving any dispatch (`audit_logs` records every decision, status transition, merge, and split).
+- **Offline-First Reporting (PWA):** Caches the app shell via Service Worker (`/sw.js`), persists reports in IndexedDB when offline (`"Saved on phone"`), prevents duplicates on retry via client-generated UUID idempotency keys, and syncs once upon reconnection (`"Received by server"`).
+- **Public Privacy Redaction:** Unauthenticated public views coarsen coordinates to an approximate ~1.1 km grid (`location_precision = "approximate_grid"`), mask client IDs, and strip phone numbers, emails, and caller identity tags.
+
+## Architecture & Stack
 - **Database:** PostgreSQL + PostGIS (`docker-compose.yml`)
 - **Backend:** Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy, Alembic (`backend/`)
 - **Frontend:** React, TypeScript, Vite, Tailwind CSS, Leaflet, Service Worker + IndexedDB (`frontend/`)
-- **Tests:** `pytest`
+- **AI / Grouping:** Multilingual sentence embeddings evaluation, rule-based spatial/temporal clustering, and optional OpenAI-compatible / Gemini extraction API
+- **Tests:** `pytest` (`backend/tests/`)
 
 ## Prerequisites
 - Docker and Docker Compose (`docker-compose` or `docker compose`)
@@ -73,10 +91,10 @@ npm run preview -- --port 4173
 ---
 
 ## Thiruvananthapuram Demo Walkthrough
-1. **Public View (unauthenticated):** Open the app before signing in—exact coordinates are coarsened to a 2-decimal (~1.1 km) grid, `client_id` is masked (`redacted-public`), and phone/email/caller identity fields are redacted. Unverified reports carry `Unverified` badges and Tier 1 life threats appear first in red.
-2. **Operator Login:** Sign in via the header **Operator Login** form using your `.env` `DEV_OPERATOR_USERNAME` / `DEV_OPERATOR_PASSWORD` to switch to exact coordinates and unlock operator tabs.
-3. **Submit, Correlate & Score:** Submit a synthetic trapped-family report, then add a duplicate or conflicting report nearby to observe `report_links`, the $C = 0$ no-corroboration cap (`0.50`) lifting on corroboration, contradiction penalties ($K$), and `score_history`.
-4. **Team Recommendation & Human Approval:** Open **Teams & Dispatch**, click **Recommend Teams** to rank available matching teams by distance, confirm road/boat access, and click **Approve**—then verify the **Audit Log** tab.
+1. **Public View (unauthenticated):** Open the app before signing in—exact coordinates are coarsened to a 2-decimal (~1.1 km) privacy grid with map radius overlays, `client_id` is masked (`redacted-public`), and phone/email/caller identity fields are redacted. Unverified reports carry `Unverified` badges and Tier 1 life threats rank first.
+2. **Operator Sign-In:** Click **Operator Sign-In** in the header and enter your `.env` `DEV_OPERATOR_USERNAME` / `DEV_OPERATOR_PASSWORD` in the modal to unlock exact coordinates, rescue team map markers, merge/split tools, manual queue processing, and dispatch approvals.
+3. **Submit, Correlate & Score:** Submit a synthetic report (via **Submit Report**, quick category presets, offline Thiruvananthapuram landmarks, or map pin drop), then click an incident to open the **Incident Inspector** (`Score Math`, `Links`, and `Reports`) and watch the $C = 0$ no-corroboration cap (`0.50`), contradiction penalties ($K$), and `score_history` update.
+4. **Team Recommendation & Human Approval:** Open **Dispatch** inside the Inspector or **Teams & Dispatch**, click **Recommend Nearest Teams**, confirm passable road/boat access, approve dispatch, release completed teams via **Complete Mission & Release Team**, and verify entries in **Queues & Audit**.
 5. **Offline Report & Sync:** After visiting once online, toggle DevTools Network → **Offline**, submit a report (`"Saved on phone"` in IndexedDB), toggle back to **Online**, and verify it syncs once (`"Received by server"`).
 6. **Rate Limits & Spam Review:** Excessive bursts to `POST /api/v1/reports` or `POST /api/v1/auth/login` return `429 Too Many Requests`; burst-flagged reports are stored unchanged with `review_status="flagged_spam"` for operator review and never silently deleted.
 
